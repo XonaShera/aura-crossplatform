@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Aura
+Comment=Music player for Navidrome and Subsonic
+Exec=aura %u
+Icon=aura
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/flac;audio/mpeg;audio/mp4;audio/ogg;audio/x-vorbis+ogg;audio/x-wav;
+StartupWMClass=aura
