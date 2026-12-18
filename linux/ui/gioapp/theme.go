@@ -444,7 +444,14 @@ func (s *imageStore) cover(path string) *imageEntry {
 
 func loadFonts() []font.FontFace {
 	collection := append([]font.FontFace{}, gofont.Collection()...)
-	for _, name := range []string{"fonts/VavinCondensed-Regular-Latin.ttf", "fonts/VavinCondensed-Bold-Latin.ttf"} {
+	for _, name := range []string{
+		"fonts/VavinCondensed-Regular-Latin.ttf",
+		"fonts/VavinCondensed-Bold-Latin.ttf",
+		// CJK fallback: Source Han Sans JP covers kana, Japanese kanji and
+		// common Han ideographs, matching the clean sans-serif body face.
+		"fonts/SourceHanSansJP-Regular.otf",
+		"fonts/SourceHanSansJP-Bold.otf",
+	} {
 		data, err := assets.FS.ReadFile(name)
 		if err != nil {
 			continue

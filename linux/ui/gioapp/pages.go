@@ -243,21 +243,85 @@ func (u *UI) pagedHeaderWidget(title, subtitle string, page, total int, key stri
 	}
 }
 
-func (u *UI) shelfHeaderWidget(title, key string, th uiTheme, onRefresh func()) layout.Widget {
+func (u *UI) shelfHeaderWidget(title, key string, th uiTheme, onRefresh func(), page, totalPages int, onPrev, onNext func()) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		H := gtx.Sp(62) + gtx.Dp(unit.Dp(8))
 		gtx.Constraints.Min.X = W
 		u.drawTextAt(gtx, 0, 0, title, textOptions{size: 52, color: colText, heading: true})
-		if onRefresh != nil {
-			bs := gtx.Dp(unit.Dp(30))
-			withRect(gtx, image.Rect(W-bs, gtx.Dp(unit.Dp(12)), W, gtx.Dp(unit.Dp(12))+bs), func(g layout.Context) layout.Dimensions {
-				_, _ = u.button(g, key, buttonSpec{Icon: "repeat", IconSize: 15, W: bs, H: bs, Flat: true, HasIconTint: true, IconTint: colTextDim}, th, onRefresh)
+		bs := gtx.Dp(unit.Dp(30))
+		gap := gtx.Dp(unit.Dp(4))
+		top := gtx.Dp(unit.Dp(12))
+		right := W
+		place := func(k, icon string, enabled bool, onClick func()) {
+			right -= bs
+			x := right
+			tint := colTextDim
+			if !enabled {
+				tint = colFaint
+			}
+			withRect(gtx, image.Rect(x, top, x+bs, top+bs), func(g layout.Context) layout.Dimensions {
+				_, _ = u.button(g, k, buttonSpec{
+					Icon: icon, IconSize: 15, W: bs, H: bs, Flat: true,
+					Disabled: !enabled, HasIconTint: true, IconTint: tint,
+				}, th, func() {
+					if enabled && onClick != nil {
+						onClick()
+					}
+				})
 				return layout.Dimensions{Size: image.Pt(bs, bs)}
 			})
+			right -= gap
+		}
+		if onRefresh != nil {
+			place(key+":refresh", "repeat", true, onRefresh)
+		}
+		if totalPages > 1 {
+			place(key+":next", "chevron-right", onNext != nil, onNext)
+			place(key+":prev", "chevron-left", onPrev != nil, onPrev)
+			label := fmt.Sprintf("%d / %d", page+1, totalPages)
+			tw := gtx.Dp(unit.Dp(46))
+			right -= tw
+			u.drawTextRow(gtx, image.Rect(right, top, right+tw, top+bs), label, textOptions{size: 12, color: colMuted, align: text.End})
 		}
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}
+}
+
+// homeShelfPage returns the clamped current page for a home shelf.
+func (u *UI) homeShelfPage(key string, total, perPage int) int {
+	if u.homeShelfPages == nil {
+		u.homeShelfPages = map[string]int{}
+	}
+	if perPage <= 0 {
+		perPage = 1
+	}
+	totalPages := maxInt(1, (total+perPage-1)/perPage)
+	p := u.homeShelfPages[key]
+	if p < 0 {
+		p = 0
+	}
+	if p >= totalPages {
+		p = totalPages - 1
+	}
+	u.homeShelfPages[key] = p
+	return p
+}
+
+// homeShelfNav builds the pager callbacks and header for a shelf.
+func (u *UI) homeShelfHeader(title, key string, th uiTheme, onRefresh func(), total, perPage int) layout.Widget {
+	page := u.homeShelfPage(key, total, perPage)
+	totalPages := maxInt(1, (total+perPage-1)/perPage)
+	var onPrev, onNext func()
+	if page > 0 {
+		page := page
+		onPrev = func() { u.homeShelfPages[key] = page - 1 }
+	}
+	if page < totalPages-1 {
+		page := page
+		onNext = func() { u.homeShelfPages[key] = page + 1 }
+	}
+	return u.shelfHeaderWidget(title, key, th, onRefresh, page, totalPages, onPrev, onNext)
 }
 
 func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size int, th uiTheme, snap appcore.Snapshot) layout.Dimensions {
@@ -665,6 +729,46 @@ func (u *UI) recentFlow(gtx layout.Context, keyPrefix string, albums []subsonic.
 
 // --- Page dispatch ---
 
+// pagedTabParts is a tab whose header (title + pager) stays fixed while only
+// the content below scrolls, following the Mac Aura layout where the title and
+// controls live outside the scrolling list/grid.
+type pagedTabParts struct {
+	key     string
+	header  layout.Widget
+	content layout.Widget
+}
+
+func (u *UI) drawPagedTab(gtx layout.Context, snap appcore.Snapshot, th uiTheme, parts pagedTabParts) layout.Dimensions {
+	return u.pageInset(gtx, func(gtx layout.Context) layout.Dimensions {
+		if gtx.Constraints.Max.Y > 0 {
+			gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
+		}
+		W := gtx.Constraints.Max.X
+		if W <= 0 {
+			W = gtx.Constraints.Min.X
+		}
+		gtx.Constraints.Min.X = W
+		gtx.Constraints.Max.X = W
+		fullH := gtx.Constraints.Max.Y
+		headerH := 0
+		if parts.header != nil {
+			headerH = parts.header(gtx).Size.Y
+		}
+		gap := gtx.Dp(unit.Dp(4))
+		top := headerH + gap
+		remH := fullH - top
+		if fullH <= 0 || remH <= 1 {
+			return layout.Dimensions{Size: image.Pt(W, maxInt(0, fullH))}
+		}
+		withRect(gtx, image.Rect(0, top, W, top+remH), func(g layout.Context) layout.Dimensions {
+			g.Constraints = layout.Exact(image.Pt(W, remH))
+			u.scrollArea(g, parts.key, parts.content)
+			return layout.Dimensions{Size: image.Pt(W, remH)}
+		})
+		return layout.Dimensions{Size: image.Pt(W, fullH)}
+	})
+}
+
 func (u *UI) drawPage(gtx layout.Context, snap appcore.Snapshot, th uiTheme, w, h int) {
 	route := snap.Route.Name
 	if route == "settings" {
@@ -676,16 +780,22 @@ func (u *UI) drawPage(gtx layout.Context, snap appcore.Snapshot, th uiTheme, w, 
 		})
 		return
 	}
-	key := "page:" + route
 	switch route {
 	case "songs":
-		key += fmt.Sprintf(":%d", u.pageSongs)
+		u.drawPagedTab(gtx, snap, th, u.songsTab(snap, th))
+		return
 	case "albums":
-		key += fmt.Sprintf(":%d", u.pageAlbums)
+		u.drawPagedTab(gtx, snap, th, u.albumsTab(snap, th))
+		return
 	case "artists":
-		key += fmt.Sprintf(":%d", u.pageArtists)
+		u.drawPagedTab(gtx, snap, th, u.artistsTab(snap, th))
+		return
 	case "favorites":
-		key += fmt.Sprintf(":%d", u.pageFavorites)
+		u.drawPagedTab(gtx, snap, th, u.favoritesTab(snap, th))
+		return
+	}
+	key := "page:" + route
+	switch route {
 	case "detail":
 		key += ":" + snap.Route.DetailKind + ":" + snap.Detail.ID
 	case "search":
@@ -700,14 +810,6 @@ func (u *UI) drawPage(gtx layout.Context, snap appcore.Snapshot, th uiTheme, w, 
 		switch route {
 		case "home":
 			body = u.homeBody(snap, th)
-		case "songs":
-			body = u.songsBody(snap, th)
-		case "albums":
-			body = u.albumsBody(snap, th)
-		case "artists":
-			body = u.artistsBody(snap, th)
-		case "favorites":
-			body = u.favoritesBody(snap, th)
 		case "playlists":
 			body = u.playlistsBody(snap, th)
 		case "made":
@@ -900,24 +1002,29 @@ func (u *UI) homeShelfWidget(title, keyPrefix string, albums []subsonic.Album, t
 		if showRefresh {
 			onRefresh = func() { u.core.RefreshHome() }
 		}
-		head := u.shelfHeaderWidget(title, keyPrefix+":refresh", th, onRefresh)
-		hd := head(gtx)
 		spec := coverSpecFor(snap.Cfg.CoverSize)
 		cover := gtx.Dp(unit.Dp(float32(spec.shelf)))
+		gap := gtx.Dp(unit.Dp(22))
+		perPage := maxInt(1, (W+gap)/(cover+gap))
+		head := u.homeShelfHeader(title, keyPrefix, th, onRefresh, len(albums), perPage)
+		hd := head(gtx)
 		listH := cover + gtx.Dp(unit.Dp(78))
 		if len(albums) == 0 {
 			return hd
 		}
+		page := u.homeShelfPage(keyPrefix, len(albums), perPage)
+		start := page * perPage
+		end := minInt(len(albums), start+perPage)
 		withRect(gtx, image.Rect(0, hd.Size.Y, W, hd.Size.Y+listH), func(g layout.Context) layout.Dimensions {
-			gap := gtx.Dp(unit.Dp(22))
 			cardH := listH - gtx.Dp(unit.Dp(8))
-			list := u.horizontalList(keyPrefix, gap)
-			list.Layout(g, len(albums), func(ig layout.Context, i int) layout.Dimensions {
-				ig.Constraints = layout.Exact(image.Pt(cover, cardH))
+			for i := start; i < end; i++ {
+				x := (i - start) * (cover + gap)
 				al := albums[i]
-				u.homeShelfCard(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, al.ID), al, th, snap, cover)
-				return layout.Dimensions{Size: image.Pt(cover, cardH)}
-			})
+				withRect(g, image.Rect(x, 0, x+cover, cardH), func(ig layout.Context) layout.Dimensions {
+					u.homeShelfCard(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, al.ID), al, th, snap, cover)
+					return layout.Dimensions{Size: image.Pt(cover, cardH)}
+				})
+			}
 			return layout.Dimensions{Size: image.Pt(W, listH)}
 		})
 		return layout.Dimensions{Size: image.Pt(W, hd.Size.Y+listH+gtx.Dp(unit.Dp(26)))}
@@ -928,41 +1035,46 @@ func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.A
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		gtx.Constraints.Min.X = W
-		head := u.shelfHeaderWidget(title, keyPrefix+":head", th, nil)
-		hd := head(gtx)
 		spec := coverSpecFor(snap.Cfg.CoverSize)
 		cover := gtx.Dp(unit.Dp(float32(spec.shelf)))
+		gap := gtx.Dp(unit.Dp(22))
+		perPage := maxInt(1, (W+gap)/(cover+gap))
+		head := u.homeShelfHeader(title, keyPrefix, th, nil, len(artists), perPage)
+		hd := head(gtx)
 		listH := cover + gtx.Dp(unit.Dp(78))
 		if len(artists) == 0 {
 			return hd
 		}
+		page := u.homeShelfPage(keyPrefix, len(artists), perPage)
+		start := page * perPage
+		end := minInt(len(artists), start+perPage)
 		withRect(gtx, image.Rect(0, hd.Size.Y, W, hd.Size.Y+listH), func(g layout.Context) layout.Dimensions {
-			gap := gtx.Dp(unit.Dp(22))
 			cardH := listH - gtx.Dp(unit.Dp(8))
-			list := u.horizontalList(keyPrefix, gap)
-			list.Layout(g, len(artists), func(ig layout.Context, i int) layout.Dimensions {
-				ig.Constraints = layout.Exact(image.Pt(cover, cardH))
+			for i := start; i < end; i++ {
+				x := (i - start) * (cover + gap)
 				ar := artists[i]
-				_, c := u.clickable(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, ar.ID), func(cg layout.Context) layout.Dimensions {
-					shadowRRect(cg, image.Rect(0, 0, cover, cover), cover/2, gtx.Dp(unit.Dp(4)), 90)
-					withRect(cg, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
-						u.drawCover(gg, ar.Name, ar.ID, ar.CoverArt, cover, cover/2)
-						return layout.Dimensions{Size: image.Pt(cover, cover)}
-					})
-					name := ar.Name
-					if name == "" {
-						name = i18n.T("Unknown artist")
+				withRect(g, image.Rect(x, 0, x+cover, cardH), func(ig layout.Context) layout.Dimensions {
+					_, c := u.clickable(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, ar.ID), func(cg layout.Context) layout.Dimensions {
+						shadowRRect(cg, image.Rect(0, 0, cover, cover), cover/2, gtx.Dp(unit.Dp(4)), 90)
+						withRect(cg, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
+							u.drawCover(gg, ar.Name, ar.ID, ar.CoverArt, cover, cover/2)
+							return layout.Dimensions{Size: image.Pt(cover, cover)}
+						})
+						name := ar.Name
+						if name == "" {
+							name = i18n.T("Unknown artist")
+						}
+						ty := cover + gtx.Dp(unit.Dp(9))
+						u.drawTextCentered(cg, image.Rect(0, ty, cover, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(4))), name, textOptions{size: 15, color: colText, align: text.Middle})
+						u.drawTextCentered(cg, image.Rect(0, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(5)), cover, cardH), i18n.NAlbums(ar.AlbumCount), textOptions{size: 14, color: colTextDim, align: text.Middle})
+						return layout.Dimensions{Size: image.Pt(cover, cardH)}
+					}, nil)
+					if c.clicked {
+						u.core.OpenArtist(ar)
 					}
-					ty := cover + gtx.Dp(unit.Dp(9))
-					u.drawTextCentered(cg, image.Rect(0, ty, cover, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(4))), name, textOptions{size: 15, color: colText, align: text.Middle})
-					u.drawTextCentered(cg, image.Rect(0, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(5)), cover, cardH), i18n.NAlbums(ar.AlbumCount), textOptions{size: 14, color: colTextDim, align: text.Middle})
 					return layout.Dimensions{Size: image.Pt(cover, cardH)}
-				}, nil)
-				if c.clicked {
-					u.core.OpenArtist(ar)
-				}
-				return layout.Dimensions{Size: image.Pt(cover, cardH)}
-			})
+				})
+			}
 			return layout.Dimensions{Size: image.Pt(W, listH)}
 		})
 		return layout.Dimensions{Size: image.Pt(W, hd.Size.Y+listH+gtx.Dp(unit.Dp(26)))}
@@ -973,49 +1085,54 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		gtx.Constraints.Min.X = W
-		head := u.shelfHeaderWidget(title, keyPrefix+":head", th, nil)
-		hd := head(gtx)
 		spec := coverSpecFor(snap.Cfg.CoverSize)
 		cover := gtx.Dp(unit.Dp(float32(spec.shelf)))
+		gap := gtx.Dp(unit.Dp(22))
+		perPage := maxInt(1, (W+gap)/(cover+gap))
+		head := u.homeShelfHeader(title, keyPrefix, th, nil, len(songs), perPage)
+		hd := head(gtx)
 		listH := cover + gtx.Dp(unit.Dp(78))
 		if len(songs) == 0 {
 			return hd
 		}
+		page := u.homeShelfPage(keyPrefix, len(songs), perPage)
+		start := page * perPage
+		end := minInt(len(songs), start+perPage)
 		withRect(gtx, image.Rect(0, hd.Size.Y, W, hd.Size.Y+listH), func(g layout.Context) layout.Dimensions {
-			gap := gtx.Dp(unit.Dp(22))
 			cardH := listH - gtx.Dp(unit.Dp(8))
-			list := u.horizontalList(keyPrefix, gap)
-			list.Layout(g, len(songs), func(ig layout.Context, i int) layout.Dimensions {
-				ig.Constraints = layout.Exact(image.Pt(cover, cardH))
+			for i := start; i < end; i++ {
+				x := (i - start) * (cover + gap)
 				sg := songs[i]
-				_, c := u.clickable(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, sg.ID), func(cg layout.Context) layout.Dimensions {
-					shadowRRect(cg, image.Rect(0, 0, cover, cover), gtx.Dp(unit.Dp(9)), gtx.Dp(unit.Dp(4)), 90)
-					coverKey := sg.AlbumID
-					if coverKey == "" {
-						coverKey = sg.ID
+				withRect(g, image.Rect(x, 0, x+cover, cardH), func(ig layout.Context) layout.Dimensions {
+					_, c := u.clickable(ig, fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, sg.ID), func(cg layout.Context) layout.Dimensions {
+						shadowRRect(cg, image.Rect(0, 0, cover, cover), gtx.Dp(unit.Dp(9)), gtx.Dp(unit.Dp(4)), 90)
+						coverKey := sg.AlbumID
+						if coverKey == "" {
+							coverKey = sg.ID
+						}
+						withRect(cg, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
+							u.drawCover(gg, sg.Title, coverKey, appcore.CoverIDForSong(sg), cover, gtx.Dp(unit.Dp(9)))
+							return layout.Dimensions{Size: image.Pt(cover, cover)}
+						})
+						title := sg.Title
+						if title == "" {
+							title = i18n.T("Unknown title")
+						}
+						artist := sg.Artist
+						if artist == "" {
+							artist = i18n.T("Unknown artist")
+						}
+						ty := cover + gtx.Dp(unit.Dp(9))
+						u.drawTextRow(cg, image.Rect(0, ty, cover, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(4))), title, textOptions{size: 15, color: colText, maxLines: 1, truncate: true})
+						u.drawTextRow(cg, image.Rect(0, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(5)), cover, cardH), artist, textOptions{size: 14, color: colTextDim, maxLines: 1, truncate: true})
+						return layout.Dimensions{Size: image.Pt(cover, cardH)}
+					}, nil)
+					if c.clicked && onPlay != nil {
+						onPlay(i)
 					}
-					withRect(cg, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
-						u.drawCover(gg, sg.Title, coverKey, appcore.CoverIDForSong(sg), cover, gtx.Dp(unit.Dp(9)))
-						return layout.Dimensions{Size: image.Pt(cover, cover)}
-					})
-					title := sg.Title
-					if title == "" {
-						title = i18n.T("Unknown title")
-					}
-					artist := sg.Artist
-					if artist == "" {
-						artist = i18n.T("Unknown artist")
-					}
-					ty := cover + gtx.Dp(unit.Dp(9))
-					u.drawTextRow(cg, image.Rect(0, ty, cover, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(4))), title, textOptions{size: 15, color: colText, maxLines: 1, truncate: true})
-					u.drawTextRow(cg, image.Rect(0, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(5)), cover, cardH), artist, textOptions{size: 14, color: colTextDim, maxLines: 1, truncate: true})
 					return layout.Dimensions{Size: image.Pt(cover, cardH)}
-				}, nil)
-				if c.clicked && onPlay != nil {
-					onPlay(i)
-				}
-				return layout.Dimensions{Size: image.Pt(cover, cardH)}
-			})
+				})
+			}
 			return layout.Dimensions{Size: image.Pt(W, listH)}
 		})
 		return layout.Dimensions{Size: image.Pt(W, hd.Size.Y+listH+gtx.Dp(unit.Dp(26)))}
@@ -1185,9 +1302,13 @@ func greetingText() string {
 
 // --- Songs / Albums / Artists ---
 
-func (u *UI) songsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
+func (u *UI) songsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	if !snap.SongsLoaded && snap.PrefetchStarted {
-		return u.vstack(14, u.pageHeader(i18n.T("Songs"), i18n.T("Loading songs...")))
+		return pagedTabParts{
+			key:     "page:songs:loading",
+			header:  u.pageHeader(i18n.T("Songs"), i18n.T("Loading songs...")),
+			content: u.spacer(0),
+		}
 	}
 	all := snap.LibrarySongs
 	totalPages := (len(all) + appcore.SongsPageSize - 1) / appcore.SongsPageSize
@@ -1218,15 +1339,20 @@ func (u *UI) songsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			u.core.PlayList(slice, idx, false)
 		})
 	}
-	return u.vstack(10,
-		u.pagedHeaderWidget(i18n.T("Songs"), subtitle, cur, totalPages, "songs", th, func(p int) { u.pageSongs = p }),
-		tbl,
-	)
+	return pagedTabParts{
+		key:     fmt.Sprintf("page:songs:%d", cur),
+		header:  u.pagedHeaderWidget(i18n.T("Songs"), subtitle, cur, totalPages, "songs", th, func(p int) { u.pageSongs = p }),
+		content: tbl,
+	}
 }
 
-func (u *UI) albumsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
+func (u *UI) albumsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	if !snap.AlbumsLoaded && snap.PrefetchStarted {
-		return u.vstack(14, u.pageHeader(i18n.T("Albums"), i18n.T("Loading albums...")))
+		return pagedTabParts{
+			key:     "page:albums:loading",
+			header:  u.pageHeader(i18n.T("Albums"), i18n.T("Loading albums...")),
+			content: u.spacer(0),
+		}
 	}
 	all := snap.LibraryAlbums
 	totalPages := (len(all) + appcore.AlbumsPageSize - 1) / appcore.AlbumsPageSize
@@ -1256,15 +1382,20 @@ func (u *UI) albumsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			return u.albumGrid(gtx, fmt.Sprintf("albums:%d", cur), slice, th, snap)
 		}
 	}
-	return u.vstack(8,
-		u.pagedHeaderWidget(i18n.T("Albums"), i18n.NAlbums(len(slice)), cur, totalPages, "albums", th, func(p int) { u.pageAlbums = p }),
-		grid,
-	)
+	return pagedTabParts{
+		key:     fmt.Sprintf("page:albums:%d", cur),
+		header:  u.pagedHeaderWidget(i18n.T("Albums"), i18n.NAlbums(len(slice)), cur, totalPages, "albums", th, func(p int) { u.pageAlbums = p }),
+		content: grid,
+	}
 }
 
-func (u *UI) artistsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
+func (u *UI) artistsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	if !snap.ArtistsLoaded && snap.PrefetchStarted {
-		return u.vstack(14, u.pageHeader(i18n.T("Artists"), i18n.T("Loading artists...")))
+		return pagedTabParts{
+			key:     "page:artists:loading",
+			header:  u.pageHeader(i18n.T("Artists"), i18n.T("Loading artists...")),
+			content: u.spacer(0),
+		}
 	}
 	all := snap.LibraryArtists
 	totalPages := (len(all) + appcore.ArtistsPageSize - 1) / appcore.ArtistsPageSize
@@ -1294,17 +1425,20 @@ func (u *UI) artistsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			return u.artistGrid(gtx, fmt.Sprintf("artists:%d", cur), slice, th, snap)
 		}
 	}
-	return u.vstack(8,
-		u.pagedHeaderWidget(i18n.T("Artists"), "", cur, totalPages, "artists", th, func(p int) { u.pageArtists = p }),
-		grid,
-	)
+	return pagedTabParts{
+		key:     fmt.Sprintf("page:artists:%d", cur),
+		header:  u.pagedHeaderWidget(i18n.T("Artists"), "", cur, totalPages, "artists", th, func(p int) { u.pageArtists = p }),
+		content: grid,
+	}
 }
 
-// --- Favorites ---
-
-func (u *UI) favoritesBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
+func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	if !snap.FavoritesLoaded && snap.PrefetchStarted {
-		return u.vstack(14, u.pageHeader(i18n.T("Favorites"), i18n.T("Loading favorites...")))
+		return pagedTabParts{
+			key:     "page:favorites:loading",
+			header:  u.pageHeader(i18n.T("Favorites"), i18n.T("Loading favorites...")),
+			content: u.spacer(0),
+		}
 	}
 	starred := snap.LibraryStarred
 	totalItems := len(starred.Artists) + len(starred.Albums) + len(starred.Songs)
@@ -1345,13 +1479,12 @@ func (u *UI) favoritesBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 		}
 		idx++
 	}
-	children := []layout.Widget{
-		u.pagedHeaderWidget(i18n.T("Favorites"), "", cur, totalPages, "favorites", th, func(p int) { u.pageFavorites = p }),
-	}
+	header := u.pagedHeaderWidget(i18n.T("Favorites"), "", cur, totalPages, "favorites", th, func(p int) { u.pageFavorites = p })
+	key := fmt.Sprintf("page:favorites:%d", cur)
 	if totalItems == 0 {
-		children = append(children, u.emptyMsg(i18n.T("No favorites yet.")))
-		return u.vstack(8, children...)
+		return pagedTabParts{key: key, header: header, content: u.emptyMsg(i18n.T("No favorites yet."))}
 	}
+	children := make([]layout.Widget, 0, 6)
 	if len(pageArtists) > 0 {
 		children = append(children, u.sectionTitle(i18n.T("Artists")))
 		artists := pageArtists
@@ -1393,10 +1526,8 @@ func (u *UI) favoritesBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			u.core.PlayList(pageSongs, i, false)
 		}))
 	}
-	return u.vstack(10, children...)
+	return pagedTabParts{key: key, header: header, content: u.vstack(10, children...)}
 }
-
-// --- Playlists ---
 
 func (u *UI) playlistGrid(gtx layout.Context, keyPrefix string, playlists []subsonic.Playlist, th uiTheme, snap appcore.Snapshot) layout.Dimensions {
 	W := gtx.Constraints.Max.X

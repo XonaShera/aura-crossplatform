@@ -159,7 +159,6 @@ func (u *UI) drawSuggestionsOverlay(gtx layout.Context, snap appcore.Snapshot, W
 					u.core.OpenSuggestion(sg)
 					u.suggestHidden = true
 					u.suggestions = nil
-					u.requestFocus("search")
 				}
 				return layout.Dimensions{Size: image.Pt(curW-10, rowH)}
 			})

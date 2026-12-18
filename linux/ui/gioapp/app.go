@@ -58,6 +58,8 @@ type UI struct {
 	scrolls map[string]*scrollState
 	lists   map[string]*layout.List
 
+	homeShelfPages map[string]int
+
 	coverCacheMu sync.Mutex
 	coverCache   map[string]*coverCacheState
 	tintCache    map[string]color.NRGBA
@@ -223,6 +225,7 @@ func newUI(core *appcore.App) *UI {
 		sliders:        map[string]*sliderState{},
 		scrolls:        map[string]*scrollState{},
 		lists:          map[string]*layout.List{},
+		homeShelfPages: map[string]int{},
 		coverCache:     map[string]*coverCacheState{},
 		tintCache:      map[string]color.NRGBA{},
 		scrollRequests: map[string]float32{},
@@ -397,8 +400,18 @@ func (u *UI) readRootPointer(gtx layout.Context) {
 		u.rootPointer.init = true
 		if pe.Kind == pointer.Press && pe.Buttons == pointer.ButtonPrimary {
 			pt := image.Pt(int(pe.Position.X), int(pe.Position.Y))
-			if len(u.suggestions) > 0 && !u.suggestHidden && !pt.In(u.searchRect) && !pt.In(u.suggestionsRect) {
-				u.suggestHidden = true
+			if !pt.In(u.searchRect) {
+				// Clicking anywhere outside the search capsule leaves search
+				// inactive: clear its keyboard focus and pending focus request.
+				if st := u.editors["search"]; st != nil {
+					st.focusRequest = false
+					if gtx.Focused(&st.ed) {
+						gtx.Execute(key.FocusCmd{})
+					}
+				}
+				if len(u.suggestions) > 0 && !u.suggestHidden && !pt.In(u.suggestionsRect) {
+					u.suggestHidden = true
+				}
 			}
 		}
 	}
@@ -862,7 +875,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 				it := item
 				if it.section {
 					u.drawTextAt(g, gtx.Dp(unit.Dp(20)), y+dp(9), it.label, textOptions{size: 15, color: colMuted})
-					y += dp(30)
+					y += dp(30) + dp(7)
 					continue
 				}
 				r := image.Rect(gtx.Dp(unit.Dp(12)), y, W-gtx.Dp(unit.Dp(12)), y+rowH)
