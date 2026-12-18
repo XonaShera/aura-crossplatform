@@ -85,10 +85,31 @@ make windows-386       # -> ../win-x86/aura.exe
 make windows-amd64     # -> ../win-x64/aura.exe
 ```
 
+## Горячие клавиши
+
+Адаптированные под Windows/Linux бинды официального Aura (`⌘` → `Ctrl`; в текстовых полях не перехватываются):
+
+| Клавиши | Действие |
+|---|---|
+| `Space` | Play / Pause |
+| `Ctrl+←` / `Ctrl+→` | Предыдущий / следующий трек |
+| `Ctrl+↑` / `Ctrl+↓` | Громкость +10% / −10% |
+| `Ctrl+Shift+S` | Shuffle |
+| `Ctrl+R` | Repeat |
+| `Ctrl+L` | Добавить/убрать из избранного |
+| `Ctrl+Shift+L` | Показать/скрыть Now Playing (lyrics) |
+| `Ctrl+Shift+A` / `Ctrl+Shift+R` | Перейти к альбому / артисту текущего трека |
+| `Ctrl+F` | Фокус на поиск |
+| `Ctrl+,` | Настройки |
+| `Ctrl+1` / `2` / `3` | Размер обложек Small / Medium / Large |
+| `Ctrl+B` | Показать/скрыть сайдбар |
+| `Esc` | Закрыть оверлей/меню/поиск |
+
 ## Возможности
 
 - Подключение к Navidrome/Subsonic, библиотека, поиск, плейлисты, избранное, очередь.
 - Плеер: fade, crossfade, громкость, Now Playing с синхронизированными lyrics (LRCLIB).
+- Discord Rich Presence (Linux и Windows): обложка, название, артист, альбом и прогресс трека в карточке «Listening»; отключается через `"discord_enabled": false`, ID приложения можно задать в `"discord_client_id"`.
 - Made For You, Wrapped, Downloads/локальное воспроизведение, CRUD плейлистов.
 - Полная панель настроек в стиле официального Aura и MPRIS на Linux.
 

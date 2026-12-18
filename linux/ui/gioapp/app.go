@@ -347,12 +347,49 @@ func (u *UI) Frame(gtx layout.Context) {
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})
 }
 
+func (u *UI) anyEditorFocused(gtx layout.Context) bool {
+	for _, st := range u.editors {
+		if st != nil && gtx.Focused(&st.ed) {
+			return true
+		}
+	}
+	return false
+}
+
 func (u *UI) handleGlobalKeys(gtx layout.Context) {
-	for {
-		ev, ok := gtx.Event(
-			key.Filter{Name: "F", Required: key.ModShortcut},
-			key.Filter{Name: key.NameEscape},
+	// Shortcuts from the official Mac app, adapted to PC conventions:
+	// Command becomes Ctrl, and playback/navigation keys are not intercepted
+	// while a text field is focused so typing (Space, arrows, Ctrl+Left/Right)
+	// keeps working.
+	typing := u.anyEditorFocused(gtx)
+	always := []event.Filter{
+		key.Filter{Name: "F", Required: key.ModShortcut},
+		key.Filter{Name: ",", Required: key.ModShortcut},
+		key.Filter{Name: key.NameEscape},
+	}
+	filters := make([]event.Filter, 0, len(always)+16)
+	filters = append(filters, always...)
+	if !typing {
+		filters = append(filters,
+			key.Filter{Name: key.NameSpace},
+			key.Filter{Name: key.NameRightArrow, Required: key.ModShortcut},
+			key.Filter{Name: key.NameLeftArrow, Required: key.ModShortcut},
+			key.Filter{Name: "S", Required: key.ModShortcut | key.ModShift},
+			key.Filter{Name: "R", Required: key.ModShortcut},
+			key.Filter{Name: key.NameUpArrow, Required: key.ModShortcut},
+			key.Filter{Name: key.NameDownArrow, Required: key.ModShortcut},
+			key.Filter{Name: "L", Required: key.ModShortcut | key.ModShift},
+			key.Filter{Name: "A", Required: key.ModShortcut | key.ModShift},
+			key.Filter{Name: "R", Required: key.ModShortcut | key.ModShift},
+			key.Filter{Name: "L", Required: key.ModShortcut},
+			key.Filter{Name: "1", Required: key.ModShortcut},
+			key.Filter{Name: "2", Required: key.ModShortcut},
+			key.Filter{Name: "3", Required: key.ModShortcut},
+			key.Filter{Name: "B", Required: key.ModShortcut},
 		)
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}
@@ -360,11 +397,17 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 		if !ok || ke.State != key.Press {
 			continue
 		}
-		switch ke.Name {
-		case "F":
+		snap := u.core.Snapshot()
+		switch {
+		case ke.Name == "F" && ke.Modifiers == key.ModShortcut:
 			u.requestFocus("search")
 			u.suggestHidden = false
-		case key.NameEscape:
+		case ke.Name == "," && ke.Modifiers == key.ModShortcut:
+			u.nowPlayingOpen = false
+			u.trackMenuOpen = false
+			u.serverMenuOpen = false
+			u.core.OpenSettings()
+		case ke.Name == key.NameEscape:
 			if u.closeTopModal() {
 				// handled by the modal layer
 			} else if u.nowPlayingOpen {
@@ -376,9 +419,53 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 			} else if len(u.suggestions) > 0 {
 				u.suggestHidden = true
 				u.suggestions = nil
-			} else if s := u.core.Snapshot(); s.Route.Name == "made" && u.madeDetailVisible(s) {
+			} else if snap.Route.Name == "made" && u.madeDetailVisible(snap) {
 				u.selectedMixID = ""
 			}
+		case typing:
+			// Only the always-on shortcuts above are active while editing text.
+		case ke.Name == key.NameSpace:
+			if snap.CurrentSong != nil {
+				u.core.TogglePlay()
+			}
+		case ke.Name == key.NameRightArrow:
+			u.core.NextTrack()
+		case ke.Name == key.NameLeftArrow:
+			u.core.PrevTrack()
+		case ke.Name == "S":
+			u.core.ToggleShuffle()
+		case ke.Name == "R" && ke.Modifiers&key.ModShift == 0:
+			u.core.CycleRepeat()
+		case ke.Name == key.NameUpArrow:
+			u.core.SetUserVolume(clamp01(snap.UserVolume + 0.1))
+		case ke.Name == key.NameDownArrow:
+			u.core.SetUserVolume(clamp01(snap.UserVolume - 0.1))
+		case ke.Name == "L" && ke.Modifiers&key.ModShift != 0:
+			if snap.CurrentSong != nil {
+				u.nowPlayingOpen = !u.nowPlayingOpen
+			}
+		case ke.Name == "A" && ke.Modifiers&key.ModShift != 0:
+			if snap.CurrentSong != nil && snap.CurrentSong.AlbumID != "" {
+				u.nowPlayingOpen = false
+				u.core.GoToAlbum(*snap.CurrentSong)
+			}
+		case ke.Name == "R" && ke.Modifiers&key.ModShift != 0:
+			if snap.CurrentSong != nil && snap.CurrentSong.ArtistID != "" {
+				u.nowPlayingOpen = false
+				u.core.GoToArtist(*snap.CurrentSong)
+			}
+		case ke.Name == "L" && ke.Modifiers&key.ModShift == 0:
+			if snap.CurrentSong != nil {
+				u.core.ToggleFavorite(*snap.CurrentSong)
+			}
+		case ke.Name == "1":
+			u.core.SetCoverSize("small")
+		case ke.Name == "2":
+			u.core.SetCoverSize("medium")
+		case ke.Name == "3":
+			u.core.SetCoverSize("large")
+		case ke.Name == "B":
+			u.sidebarOpen = !u.sidebarOpen
 		}
 	}
 }

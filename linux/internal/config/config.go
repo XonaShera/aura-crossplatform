@@ -160,6 +160,8 @@ type Config struct {
 	LyricsServerEnabled    bool              `json:"lyrics_server_enabled,omitempty"`
 	LyricsServerAddress    string            `json:"lyrics_server_address,omitempty"`
 	LyricsServerUser       string            `json:"lyrics_server_user,omitempty"`
+	DiscordEnabled         bool              `json:"discord_enabled"`
+	DiscordClientID        string            `json:"discord_client_id,omitempty"`
 }
 
 func Default() Config {
@@ -189,6 +191,7 @@ func Default() Config {
 		HomeSectionOrder:    append([]string(nil), DefaultHomeSectionOrder...),
 		CoverSize:           "large",
 		MixPreferences:      DefaultMixPreferences(),
+		DiscordEnabled:      true,
 	}
 }
 

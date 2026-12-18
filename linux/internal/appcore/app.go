@@ -10,6 +10,7 @@ import (
 	"github.com/adrbn/aura/linux/internal/audio"
 	"github.com/adrbn/aura/linux/internal/config"
 	"github.com/adrbn/aura/linux/internal/desktop"
+	"github.com/adrbn/aura/linux/internal/discordrpc"
 	"github.com/adrbn/aura/linux/internal/discover"
 	"github.com/adrbn/aura/linux/internal/downloads"
 	"github.com/adrbn/aura/linux/internal/history"
@@ -271,6 +272,16 @@ type App struct {
 	mixesReady bool
 	mixesNonce int64
 
+	discord           *discordrpc.Client
+	discordActive     bool
+	discordSongKey    string
+	discordPlaying    bool
+	discordDurationMS int64
+	discordLastPosMS  int64
+	discordLastSent   time.Time
+	discordArtKey     string
+	discordArtURL     string
+
 	genres        []subsonic.GenreEntry
 	genresLoaded  bool
 	genresLoading bool
@@ -346,6 +357,7 @@ func New(paths config.Paths) (*App, error) {
 		a.server = a.Server()
 	}
 	a.startMPRIS()
+	a.startDiscord()
 	go a.tickLoop()
 	return a, nil
 }
@@ -361,6 +373,7 @@ func (a *App) Close() {
 		a.prefetchCancel()
 	}
 	dm := a.downloads
+	discord := a.discord
 	if a.player != nil {
 		a.player.Close()
 	}
@@ -371,6 +384,9 @@ func (a *App) Close() {
 		_ = a.mpris.Close()
 	}
 	a.mu.Unlock()
+	if discord != nil {
+		discord.Close()
+	}
 	if dm != nil {
 		_ = dm.Close()
 	}

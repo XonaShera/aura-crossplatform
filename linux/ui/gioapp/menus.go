@@ -248,6 +248,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 			})
 			if c.clicked {
 				u.serverMenuOpen = false
+				u.settingsSwitchPane("servers")
 				u.core.OpenSettings()
 			}
 			return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}

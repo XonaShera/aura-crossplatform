@@ -650,6 +650,7 @@ func (a *App) tickLocked() {
 	if a.player == nil {
 		return
 	}
+	defer a.syncDiscordLocked()
 	ev := a.player.Poll()
 	switch ev.Type {
 	case audio.EventEOS:
