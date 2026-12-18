@@ -36,10 +36,12 @@ type coverCacheState struct {
 }
 
 type lyricSyncState struct {
-	active   int
-	sig      string
-	width    int
-	browsing bool
+	active    int
+	sig       string
+	width     int
+	browsing  bool
+	prev      int
+	animStart time.Time
 }
 
 type UI struct {
@@ -312,8 +314,19 @@ func (u *UI) Frame(gtx layout.Context) {
 		u.npAlpha = clampF(u.npAlpha-float32(dt.Seconds())/0.22, 0, 1)
 	}
 
+	// Now Playing replaces the library/sidebar area above the player bar, like
+	// the Mac overlay; the player bar stays visible and interactive below it.
+	npH := h - u.playerBarHeight(gtx, h)
+	if npH < 1 {
+		npH = h
+	}
 	if snap.Connected && u.npAlpha > 0.999 {
-		u.drawNowPlaying(gtx, snap, th, w, h)
+		u.drawNowPlaying(gtx, snap, th, w, npH)
+		barH := u.playerBarHeight(gtx, h)
+		withRect(gtx, image.Rect(0, npH, w, h), func(g layout.Context) layout.Dimensions {
+			u.drawPlayerBar(g, snap, th, w, barH)
+			return layout.Dimensions{Size: image.Pt(w, barH)}
+		})
 	} else {
 		u.drawBackground(gtx, snap, false)
 		if !snap.Connected {
@@ -321,23 +334,23 @@ func (u *UI) Frame(gtx layout.Context) {
 		} else {
 			u.drawShell(gtx, snap, w, h)
 		}
-		// overlays
-		if snap.Connected && u.trackMenuOpen {
-			u.drawTrackMenuOverlay(gtx, snap, w, h)
-		}
-		if snap.Connected && u.serverMenuOpen {
-			u.drawServerMenuOverlay(gtx, snap, w, h)
-		}
-		// search suggestions are drawn above shell/sidebar but below modal now playing
+		// search suggestions are drawn above shell/sidebar but below Now Playing
 		if snap.Connected && len(u.suggestions) > 0 && !u.suggestHidden {
 			u.drawSuggestionsOverlay(gtx, snap, w, h)
 		}
-		if snap.Connected {
-			u.drawModals(gtx, snap, th, w, h)
-		}
 		if snap.Connected && u.npAlpha > 0.001 {
-			u.drawNowPlaying(gtx, snap, th, w, h)
+			u.drawNowPlaying(gtx, snap, th, w, npH)
 		}
+	}
+	// Menus and modals sit above Now Playing so they can be opened from it.
+	if snap.Connected {
+		if u.trackMenuOpen {
+			u.drawTrackMenuOverlay(gtx, snap, w, h)
+		}
+		if u.serverMenuOpen {
+			u.drawServerMenuOverlay(gtx, snap, w, h)
+		}
+		u.drawModals(gtx, snap, th, w, h)
 	}
 
 	// register global pointer tracker last so it sees all events, but passes them through
@@ -410,12 +423,12 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 		case ke.Name == key.NameEscape:
 			if u.closeTopModal() {
 				// handled by the modal layer
-			} else if u.nowPlayingOpen {
-				u.nowPlayingOpen = false
 			} else if u.trackMenuOpen {
 				u.trackMenuOpen = false
 			} else if u.serverMenuOpen {
 				u.serverMenuOpen = false
+			} else if u.nowPlayingOpen {
+				u.nowPlayingOpen = false
 			} else if len(u.suggestions) > 0 {
 				u.suggestHidden = true
 				u.suggestions = nil
@@ -437,9 +450,11 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 		case ke.Name == "R" && ke.Modifiers&key.ModShift == 0:
 			u.core.CycleRepeat()
 		case ke.Name == key.NameUpArrow:
-			u.core.SetUserVolume(clamp01(snap.UserVolume + 0.1))
+			pct := clamp01(appcore.VolumePercentFromGain(snap.UserVolume) + 0.1)
+			u.core.SetUserVolume(appcore.VolumeGainFromPercent(pct))
 		case ke.Name == key.NameDownArrow:
-			u.core.SetUserVolume(clamp01(snap.UserVolume - 0.1))
+			pct := clamp01(appcore.VolumePercentFromGain(snap.UserVolume) - 0.1)
+			u.core.SetUserVolume(appcore.VolumeGainFromPercent(pct))
 		case ke.Name == "L" && ke.Modifiers&key.ModShift != 0:
 			if snap.CurrentSong != nil {
 				u.nowPlayingOpen = !u.nowPlayingOpen
@@ -514,8 +529,7 @@ func (u *UI) registerRootPointer(gtx layout.Context, w, h int) {
 
 // --- Shell ---
 
-func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
-	th := makeTheme(snap)
+func (u *UI) playerBarHeight(gtx layout.Context, h int) int {
 	barH := gtx.Dp(unit.Dp(108))
 	if h < 620 {
 		barH = gtx.Dp(unit.Dp(94))
@@ -523,6 +537,12 @@ func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
 	if barH > h/4 {
 		barH = h / 4
 	}
+	return barH
+}
+
+func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
+	th := makeTheme(snap)
+	barH := u.playerBarHeight(gtx, h)
 	contentH := h - barH
 	sw := gtx.Dp(unit.Dp(258))
 	if sw > w-260 {
@@ -616,7 +636,7 @@ func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
 		sbRect := image.Rect(0, 0, sw, contentH)
 		u.sidebarRect = sbRect
 		if sidebarOverlay {
-			u.drawScrim(gtx, w, contentH, 0.35)
+			u.drawScrim(gtx, w, contentH, 0.5)
 		}
 		withRect(gtx, sbRect, func(gtx layout.Context) layout.Dimensions {
 			u.drawSidebar(gtx, snap, th, sbRect.Dx(), sbRect.Dy(), sidebarOverlay)
@@ -875,11 +895,19 @@ func (u *UI) footerLabel(snap appcore.Snapshot) (string, bool) {
 
 func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int, overlay bool) {
 	if overlay {
-		shadowRRect(gtx, image.Rect(0, 0, W, H), 0, gtx.Dp(unit.Dp(12)), 150)
+		shadowRRect(gtx, image.Rect(0, 0, W, H), 0, gtx.Dp(unit.Dp(12)), 170)
+		// When the sidebar is an overlay drawer on a narrow window it must be an
+		// opaque panel; otherwise the page text shows through and collides with the
+		// navigation labels.
+		fillRect(gtx, image.Rect(0, 0, W, H), colBase)
+		gradientRRect(gtx, image.Rect(0, 0, W, H), 0, colGlassTop, colGlassBot)
+		fillRect(gtx, image.Rect(W-1, 0, W, H), whiteA(0x18))
+	} else {
+		// The window's glow runs through the inline sidebar; a light wash keeps it
+		// a step above the page.
+		fillRect(gtx, image.Rect(0, 0, W, H), surfaceA(0x16))
+		fillRect(gtx, image.Rect(W-1, 0, W, H), surfaceA(0x14))
 	}
-	// The window's glow runs through the sidebar; a light wash keeps it a step above the page.
-	fillRect(gtx, image.Rect(0, 0, W, H), surfaceA(0x16))
-	fillRect(gtx, image.Rect(W-1, 0, W, H), surfaceA(0x14))
 
 	// Keep row heights and paddings fixed in dp. Scaling them with window height
 	// shrank the pills/spacing while icons and labels stayed full-size, which

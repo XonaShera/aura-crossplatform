@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"math"
 	"strings"
 	"time"
 
@@ -13,42 +12,18 @@ import (
 	"github.com/adrbn/aura/linux/internal/subsonic"
 	"github.com/adrbn/aura/linux/ui/i18n"
 
-	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 )
 
 func volumeFromSlider(pos float64) float64 {
-	if pos <= 0 {
-		return 0
-	}
-	if pos > 100 {
-		pos = 100
-	}
-	db := -40 * (1 - pos/100)
-	return math.Pow(10, db/20)
+	return appcore.VolumeGainFromPercent(clamp01(pos / 100))
 }
 
 func sliderFromVolume(gain float64) float64 {
-	if gain <= 0 {
-		return 0
-	}
-	if gain > 1 {
-		gain = 1
-	}
-	db := 20 * math.Log10(gain)
-	x := (db + 40) / 40
-	if x < 0 {
-		x = 0
-	}
-	if x > 1 {
-		x = 1
-	}
-	return x * 100
+	return appcore.VolumePercentFromGain(gain) * 100
 }
 
 func (u *UI) placedButton(gtx layout.Context, key string, r image.Rectangle, spec buttonSpec, th uiTheme, fn func()) {
@@ -292,6 +267,10 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 		{"player:lyrics", "lyrics", u.lyricsOpen || u.nowPlayingOpen, func() { u.toggleLyrics() }},
 		{"player:queue", "queue", u.queueOpen, func() { u.toggleQueue() }},
 		{"player:fullscreen", "fullscreen", u.nowPlayingOpen, func() {
+			if u.nowPlayingOpen {
+				u.nowPlayingOpen = false
+				return
+			}
 			u.nowPlayingOpen = true
 			u.core.EnsureLyrics()
 		}},
@@ -755,337 +734,5 @@ func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, k
 				return layout.Dimensions{Size: image.Pt(innerW, y)}
 			})
 		})
-	})
-}
-
-// --- Now Playing overlay ---
-
-func (u *UI) drawNowPlayingBackdrop(gtx layout.Context, snap appcore.Snapshot, W, H int) {
-	paint.Fill(gtx.Ops, color.NRGBA{R: 0, G: 0, B: 0, A: 0xff})
-	if snap.CurrentSong != nil {
-		coverID := appcore.CoverIDForSong(*snap.CurrentSong)
-		// A larger source cover makes the blurred Now Playing backdrop hold up on
-		// large displays and on clean, gradient-heavy artwork.
-		path := u.coverPathCached(coverID, 640)
-		if path == "" {
-			path = u.coverPathCached(coverID, 340)
-		}
-		if path == "" {
-			path = u.core.CoverPath(coverID, 72)
-		}
-		if path != "" {
-			if e := u.images.blurred(path); e != nil {
-				stack := paint.PushOpacity(gtx.Ops, 0.55)
-				func() {
-					defer clip.Rect(image.Rect(0, 0, W, H)).Push(gtx.Ops).Pop()
-					srcW := float32(maxInt(1, e.size.X))
-					srcH := float32(maxInt(1, e.size.Y))
-					scale := float32(W) / srcW
-					if s := float32(H) / srcH; s > scale {
-						scale = s
-					}
-					drawW := srcW * scale
-					drawH := srcH * scale
-					offX := int((float32(W) - drawW) / 2)
-					offY := int((float32(H) - drawH) / 2)
-					off := op.Offset(image.Pt(offX, offY)).Push(gtx.Ops)
-					tr := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(scale, scale))).Push(gtx.Ops)
-					e.op.Add(gtx.Ops)
-					paint.PaintOp{}.Add(gtx.Ops)
-					tr.Pop()
-					off.Pop()
-				}()
-				stack.Pop()
-			}
-		}
-	}
-	g := paint.LinearGradientOp{
-		Stop1:  f32.Pt(0, 0),
-		Color1: color.NRGBA{R: 0, G: 0, B: 0, A: 0x59},
-		Stop2:  f32.Pt(0, float32(H)),
-		Color2: color.NRGBA{R: 0, G: 0, B: 0, A: 0xBF},
-	}
-	g.Add(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
-}
-
-func nowPlayingTitleText(snap appcore.Snapshot) string {
-	if snap.CurrentSong == nil {
-		return i18n.T("Nothing playing")
-	}
-	title := snap.CurrentSong.Title
-	if title == "" {
-		title = i18n.T("Unknown title")
-	}
-	return title
-}
-
-func (u *UI) nowPlayingExtrasHeight(gtx layout.Context, title string, W, titleSize int) int {
-	wrappedW := W - gtx.Dp(unit.Dp(40))
-	if wrappedW < 120 {
-		wrappedW = 120
-	}
-	titleH := u.measureTextHeight(gtx, title, titleSize, wrappedW, false)
-	line15 := gtx.Sp(17) + gtx.Dp(unit.Dp(4))
-	line13 := gtx.Sp(14) + gtx.Dp(unit.Dp(4))
-	return gtx.Dp(unit.Dp(16)) + titleH + gtx.Dp(unit.Dp(2)) + line15 + gtx.Dp(unit.Dp(2)) + line13 +
-		gtx.Dp(unit.Dp(12)) + gtx.Dp(unit.Dp(44)) + gtx.Dp(unit.Dp(10)) + gtx.Dp(unit.Dp(26)) +
-		gtx.Dp(unit.Dp(4)) + gtx.Dp(unit.Dp(18)) + gtx.Dp(unit.Dp(10)) + gtx.Dp(unit.Dp(26))
-}
-
-func (u *UI) drawNowPlaying(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int) {
-	prevLight := lightThemeActive
-	applyThemePalette(false)
-	defer applyThemePalette(prevLight)
-	withRect(gtx, image.Rect(0, 0, W, H), func(g layout.Context) layout.Dimensions {
-		u.clickable(g, "np:blocker", func(g layout.Context) layout.Dimensions {
-			return layout.Dimensions{Size: image.Pt(W, H)}
-		}, nil)
-		return layout.Dimensions{Size: image.Pt(W, H)}
-	})
-	var stack paint.OpacityStack
-	if u.npAlpha < 0.995 {
-		stack = paint.PushOpacity(gtx.Ops, u.npAlpha)
-	}
-	defer func() {
-		if u.npAlpha < 0.995 {
-			stack.Pop()
-		}
-	}()
-	u.drawNowPlayingBackdrop(gtx, snap, W, H)
-
-	horizontal := W >= gtx.Dp(unit.Dp(1100))
-	margin := gtx.Dp(unit.Dp(34))
-	if horizontal {
-		cover := int(math.Min(float64(W)*0.32, float64(H)*0.47))
-		minCover := gtx.Dp(unit.Dp(220))
-		if cover < minCover {
-			cover = minCover
-		}
-		leftW := cover + gtx.Dp(unit.Dp(140))
-		if leftW > W*50/100 {
-			leftW = W * 50 / 100
-		}
-		leftRect := image.Rect(margin, 0, margin+leftW, H)
-		rightRect := image.Rect(margin+leftW+gtx.Dp(unit.Dp(22)), 0, W-margin, H)
-		withRect(gtx, leftRect, func(g layout.Context) layout.Dimensions {
-			u.nowPlayingLeft(g, snap, th, leftRect.Dx(), H, true, cover)
-			return layout.Dimensions{Size: leftRect.Size()}
-		})
-		withRect(gtx, rightRect, func(g layout.Context) layout.Dimensions {
-			u.lyricsView(g, snap, th, "np:lyrics", rightRect.Dx(), H, false)
-			return layout.Dimensions{Size: rightRect.Size()}
-		})
-	} else {
-		topPad := gtx.Dp(unit.Dp(16))
-		leftW := W - gtx.Dp(48)
-		title := nowPlayingTitleText(snap)
-		extras := u.nowPlayingExtrasHeight(gtx, title, leftW, 46)
-		cover := int(math.Min(float64(W)*0.26, float64(H)*0.27))
-		minCover := gtx.Dp(unit.Dp(88))
-		if cover < minCover {
-			cover = minCover
-		}
-		if cover > gtx.Dp(unit.Dp(230)) {
-			cover = gtx.Dp(unit.Dp(230))
-		}
-		// Keep enough room below for at least a couple of lyric lines; shrink the
-		// artwork (not the controls) when the window is short.
-		maxLeft := H - topPad - gtx.Dp(unit.Dp(130))
-		if cover+extras > maxLeft {
-			cover = maxLeft - extras
-			if cover < minCover {
-				cover = minCover
-			}
-		}
-		leftH := cover + extras
-		if leftH > H-topPad {
-			leftH = H - topPad
-		}
-		leftRect := image.Rect(gtx.Dp(24), topPad, W-gtx.Dp(24), topPad+leftH)
-		withRect(gtx, leftRect, func(g layout.Context) layout.Dimensions {
-			u.nowPlayingLeft(g, snap, th, leftRect.Dx(), leftH, false, cover)
-			return layout.Dimensions{Size: leftRect.Size()}
-		})
-		lyricsTop := topPad + leftH + gtx.Dp(8)
-		if lyricsTop < H-gtx.Dp(40) {
-			lyricsRect := image.Rect(0, lyricsTop, W, H)
-			withRect(gtx, lyricsRect, func(g layout.Context) layout.Dimensions {
-				u.lyricsView(g, snap, th, "np:lyrics", W, lyricsRect.Dy(), false)
-				return layout.Dimensions{Size: lyricsRect.Size()}
-			})
-		}
-	}
-	// Circular close button, top-right (drawn last so it stays clickable
-	// above the lyrics sheet and its scroll area).
-	closeSize := gtx.Dp(unit.Dp(34))
-	cbx := W - gtx.Dp(unit.Dp(28)) - closeSize
-	cby := gtx.Dp(unit.Dp(42))
-	withRect(gtx, image.Rect(cbx, cby, cbx+closeSize, cby+closeSize), func(g layout.Context) layout.Dimensions {
-		_, c := u.clickable(g, "np:close", func(ig layout.Context) layout.Dimensions {
-			drawCloseX(ig, image.Rect(0, 0, closeSize, closeSize), whiteA(0xE6))
-			return layout.Dimensions{Size: image.Pt(closeSize, closeSize)}
-		}, func(ig layout.Context, sz image.Point, c *clickArea) {
-			alpha := uint8(0x1A)
-			if c.hovered {
-				alpha = 0x2E
-			}
-			fillRRect(ig, image.Rectangle{Max: sz}, closeSize/2, whiteA(alpha))
-		})
-		if c.clicked {
-			u.nowPlayingOpen = false
-		}
-		return layout.Dimensions{Size: image.Pt(closeSize, closeSize)}
-	})
-
-}
-
-func (u *UI) nowPlayingLeft(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int, horizontal bool, coverSize int) {
-	song := snap.CurrentSong
-	title := i18n.T("Nothing playing")
-	artist := ""
-	album := ""
-	coverTitle, coverKey, coverID := "Aura", "Aura", ""
-	if song != nil {
-		title = song.Title
-		if title == "" {
-			title = i18n.T("Unknown title")
-		}
-		artist = song.Artist
-		if artist == "" {
-			artist = i18n.T("Unknown artist")
-		}
-		album = song.Album
-		if album == "" {
-			album = i18n.T("Unknown album")
-		}
-		coverTitle = song.Album
-		if coverTitle == "" {
-			coverTitle = title
-		}
-		coverKey = song.AlbumID
-		if coverKey == "" {
-			coverKey = song.ID
-		}
-		coverID = appcore.CoverIDForSong(*song)
-	}
-	wrappedW := W - gtx.Dp(unit.Dp(40))
-	if wrappedW < 120 {
-		wrappedW = 120
-	}
-	titleSize := 46
-	if coverSize > gtx.Dp(unit.Dp(460)) {
-		titleSize = 58
-	}
-	titleH := u.measureTextHeight(gtx, title, titleSize, wrappedW, false)
-	line15 := gtx.Sp(17) + gtx.Dp(unit.Dp(4))
-	line13 := gtx.Sp(14) + gtx.Dp(unit.Dp(4))
-	ctrlH := gtx.Dp(unit.Dp(44))
-	progH := gtx.Dp(unit.Dp(26))
-	timeH := gtx.Dp(unit.Dp(18))
-	volH := gtx.Dp(unit.Dp(26))
-	_ = line15
-	_ = line13
-	_ = ctrlH
-	_ = progH
-	_ = timeH
-	_ = volH
-	_ = titleH
-	totalH := coverSize + u.nowPlayingExtrasHeight(gtx, title, W, titleSize)
-	startY := (H - totalH) / 2
-	if startY < 0 {
-		startY = 0
-	}
-	cx := (W - coverSize) / 2
-	withRect(gtx, image.Rect(cx, startY, cx+coverSize, startY+coverSize), func(cg layout.Context) layout.Dimensions {
-		shadowRRect(cg, image.Rect(0, 0, coverSize, coverSize), gtx.Dp(unit.Dp(16)), gtx.Dp(unit.Dp(14)), 130)
-		u.drawCover(cg, coverTitle, coverKey, coverID, coverSize, gtx.Dp(unit.Dp(16)))
-		return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
-	})
-	y := startY + coverSize + gtx.Dp(unit.Dp(16))
-	// Title (can wrap to two lines), artist, album — all centred under the cover.
-	func() {
-		tg := gtx
-		tg.Constraints = layout.Constraints{Min: image.Pt(W, 0), Max: image.Pt(W, 1<<20)}
-		tr := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		inner := tg
-		inner.Constraints.Min.X = W
-		inner.Constraints.Max.X = W
-		u.drawText(inner, title, textOptions{size: unit.Sp(titleSize), color: colText, heading: true, align: text.Middle, wrapWords: true})
-		tr.Pop()
-	}()
-	y += titleH + gtx.Dp(unit.Dp(2))
-	withRect(gtx, image.Rect(0, y, W, y+line15), func(g layout.Context) layout.Dimensions {
-		u.drawText(g, artist, textOptions{size: 17, color: whiteA(0xB8), align: text.Middle})
-		return layout.Dimensions{Size: image.Pt(W, line15)}
-	})
-	y += line15 + gtx.Dp(unit.Dp(2))
-	withRect(gtx, image.Rect(0, y, W, y+line13), func(g layout.Context) layout.Dimensions {
-		u.drawText(g, album, textOptions{size: 14, color: whiteA(0x80), align: text.Middle})
-		return layout.Dimensions{Size: image.Pt(W, line13)}
-	})
-	y += line13 + gtx.Dp(unit.Dp(12))
-
-	// Transport controls, same language as the player bar.
-	small := gtx.Dp(unit.Dp(32))
-	playSize := gtx.Dp(unit.Dp(44))
-	gap := gtx.Dp(unit.Dp(18))
-	total := small*4 + playSize + gap*4
-	bx := (W - total) / 2
-	by := y + (ctrlH-small)/2
-	npIcon := func(key, icon string, active bool, fn func()) {
-		tint := whiteA(0xB0)
-		if active {
-			tint = th.accent
-		}
-		u.placedButton(gtx, key, image.Rect(bx, by, bx+small, by+small), buttonSpec{Icon: icon, IconSize: 18, W: small, H: small, Flat: true, HasIconTint: true, IconTint: tint}, th, fn)
-		bx += small + gap
-	}
-	npIcon("np:shuffle", "shuffle", snap.Shuffle, func() { u.core.ToggleShuffle() })
-	npIcon("np:prev", "prev", false, func() { u.core.PrevTrack() })
-	playIcon := "play"
-	if snap.Playing {
-		playIcon = "pause"
-	}
-	u.placedButton(gtx, "np:play", image.Rect(bx, y+(ctrlH-playSize)/2, bx+playSize, y+(ctrlH-playSize)/2+playSize), buttonSpec{Icon: playIcon, IconSize: 20, W: playSize, H: playSize, Round: true, HasBgColor: true, BgColor: colText, HasIconTint: true, IconTint: colBase}, th, func() { u.core.TogglePlay() })
-	bx += playSize + gap
-	npIcon("np:next", "next", false, func() { u.core.NextTrack() })
-	repeatIcon := "repeat"
-	if snap.Repeat == playback.RepeatOne {
-		repeatIcon = "repeat-one"
-	}
-	npIcon("np:repeat", repeatIcon, snap.Repeat != playback.RepeatOff, func() { u.core.CycleRepeat() })
-	y += ctrlH + gtx.Dp(unit.Dp(10))
-
-	// Progress: elapsed left, time remaining right.
-	progW := W - gtx.Dp(unit.Dp(64))
-	if progW < 100 {
-		progW = maxInt(60, W-gtx.Dp(16))
-	}
-	progX := (W - progW) / 2
-	withRect(gtx, image.Rect(progX, y, progX+progW, y+progH), func(g layout.Context) layout.Dimensions {
-		u.drawSlider(g, "np:progress", progW, progH, float32(snap.Fraction), th, snap.CurrentSong != nil, nil, func(f float32) {
-			u.core.SeekFraction(float64(f))
-		})
-		return layout.Dimensions{Size: image.Pt(progW, progH)}
-	})
-	y += progH + gtx.Dp(unit.Dp(4))
-	posMS := snap.PositionMS
-	durMS := snap.DurationMS
-	if durMS <= 0 && song != nil {
-		durMS = int64(song.Duration) * 1000
-	}
-	remaining := durMS - posMS
-	if remaining < 0 {
-		remaining = 0
-	}
-	timeW := progW / 2
-	u.drawTextRow(gtx, image.Rect(progX, y, progX+timeW, y+timeH), formatMillis(posMS), textOptions{size: 12, color: whiteA(0x99), align: text.End})
-	u.drawTextRow(gtx, image.Rect(progX+timeW, y, progX+progW, y+timeH), "-"+formatMillis(remaining), textOptions{size: 12, color: whiteA(0x99)})
-	y += timeH + gtx.Dp(unit.Dp(10))
-
-	withRect(gtx, image.Rect(progX, y, progX+progW, y+volH), func(g layout.Context) layout.Dimensions {
-		u.drawVolumeControl(g, "np:volume", snap, th, progW, volH)
-		return layout.Dimensions{Size: image.Pt(progW, volH)}
 	})
 }

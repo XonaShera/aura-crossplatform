@@ -261,6 +261,22 @@ func (a *App) EnsureLyrics() {
 	a.mu.Unlock()
 }
 
+// RefetchLyrics discards the cached sheet for the current song and asks for it
+// again, matching the Reload / Try again actions of the official Mac client.
+func (a *App) RefetchLyrics() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.currentSong != nil {
+		_ = os.Remove(lyricsCachePath(a.Paths, *a.currentSong))
+	}
+	a.lyricsSeq++
+	a.lyricsDoc = LyricsDocument{}
+	a.lyrics = LyricsState{}
+	a.lyricsActiveIdx = 0
+	a.lyricsActive = true
+	a.loadLyricsForCurrentLocked()
+}
+
 func (a *App) applyLyricsDocumentLocked(doc LyricsDocument) {
 	a.lyricsDoc = doc
 	a.lyrics.Doc = doc

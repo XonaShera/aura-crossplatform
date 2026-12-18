@@ -2496,7 +2496,7 @@ func (u *UI) settingsAboutPane(snap appcore.Snapshot, th uiTheme) layout.Widget 
 	)
 
 	links := u.settingsCard(i18n.T("Links"),
-		u.settingsLinkRow("settings:about:link:source", i18n.T("Source & updates"), "https://github.com/adrbn/aura", th),
+		u.settingsLinkRow("settings:about:link:source", i18n.T("Source & updates"), "https://github.com/noanGit/aura-crossplatform", th),
 		u.settingsLinkRow("settings:about:link:website", i18n.T("Website"), "https://aura.adrbn.dev", th),
 		u.settingsLinkRow("settings:about:link:privacy", i18n.T("Privacy Policy"), "https://aura.adrbn.dev/privacy", th),
 		u.settingsNote(i18n.T("Crafted with care in Italy"), colMuted),

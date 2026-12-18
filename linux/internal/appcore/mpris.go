@@ -86,7 +86,10 @@ func (a *App) startMPRIS() {
 		},
 		SetVolume: func(volume float64) {
 			a.mu.Lock()
-			a.setUserVolumeLocked(volume)
+			// MPRIS carries a 0..1 percentage, not a linear gain. Route it
+			// through the same perceptual curve as the in-app slider so low
+			// percentages are actually quiet.
+			a.setUserVolumeLocked(VolumeGainFromPercent(volume))
 			a.persistVolumeLocked(a.userVolume)
 			a.syncMPRISLocked()
 			a.mu.Unlock()
@@ -140,7 +143,7 @@ func (a *App) syncMPRISLocked() {
 		Playing:    a.isPlaying,
 		PositionMS: position,
 		DurationMS: duration,
-		Volume:     a.userVolume,
+		Volume:     VolumePercentFromGain(a.userVolume),
 		Shuffle:    a.queue.Shuffle(),
 		LoopStatus: loop,
 		ArtURL:     a.mprisArtURLLocked(),
