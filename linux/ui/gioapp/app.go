@@ -947,7 +947,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 		// navigation labels.
 		fillRect(gtx, image.Rect(0, 0, W, H), colBase)
 		gradientRRect(gtx, image.Rect(0, 0, W, H), 0, colGlassTop, colGlassBot)
-		fillRect(gtx, image.Rect(W-1, 0, W, H), whiteA(0x18))
+		fillRect(gtx, image.Rect(W-1, 0, W, H), surfaceA(0x18))
 	} else {
 		// The window's glow runs through the inline sidebar; a light wash keeps it
 		// a step above the page.
@@ -973,7 +973,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 				return layout.Dimensions{Size: image.Pt(btnSize, btnSize)}
 			}, func(ig layout.Context, sz image.Point, c *clickArea) {
 				if enabled {
-					fillHoverRRect(ig, image.Rectangle{Max: sz}, 7, whiteA(0x14), c.hoverT())
+					fillHoverRRect(ig, image.Rectangle{Max: sz}, 7, surfaceA(0x14), c.hoverT())
 				}
 			})
 			if c.clicked && enabled {
@@ -1064,9 +1064,9 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 							fillRRect(ig, image.Rect(-2, -2, size.X+2, size.Y+2), 12, withAlpha(th.accent, 0x28))
 							fillRRect(ig, rr, 10, th.accent)
 						} else if selected {
-							fillRRect(ig, rr, 10, whiteA(0x26))
+							fillRRect(ig, rr, 10, surfaceA(0x26))
 						} else if c.hoverT() > 0.001 {
-							fillHoverRRect(ig, rr, 10, whiteA(0x14), c.hoverT())
+							fillHoverRRect(ig, rr, 10, surfaceA(0x14), c.hoverT())
 						}
 					})
 					if c.clicked && it.route != "" {
@@ -1110,7 +1110,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			drawChevronUpDown(ig, image.Rect(pw-gtx.Dp(unit.Dp(22)), (ph-12)/2, pw-gtx.Dp(unit.Dp(10)), (ph+12)/2), colMuted)
 			return layout.Dimensions{Size: image.Pt(pw, ph)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			fillHoverRRect(ig, image.Rectangle{Max: size}, 8, whiteA(0x14), c.hoverT())
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 8, surfaceA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = !u.serverMenuOpen
@@ -1126,7 +1126,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			u.drawIconTintCentered(ig, image.Rectangle{Max: image.Pt(gearSize, gearSize)}, "gear", 16, colTextDim)
 			return layout.Dimensions{Size: image.Pt(gearSize, gearSize)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			fillHoverRRect(ig, image.Rectangle{Max: size}, 7, whiteA(0x14), c.hoverT())
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 7, surfaceA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = false

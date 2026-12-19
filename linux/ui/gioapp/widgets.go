@@ -290,7 +290,7 @@ func buttonBg(spec buttonSpec, th uiTheme) func(gtx layout.Context, size image.P
 					a = 0x20
 				}
 				if a > 0 {
-					fillRRect(gtx, r, radius, whiteA(a))
+					fillRRect(gtx, r, radius, surfaceA(a))
 				}
 			}
 			return
@@ -303,8 +303,8 @@ func buttonBg(spec buttonSpec, th uiTheme) func(gtx layout.Context, size image.P
 		if spec.Disabled {
 			a = 0x0E
 		}
-		fillRRect(gtx, r, radius, whiteA(a))
-		strokeRRect(gtx, image.Rect(0, 0, size.X-1, size.Y-1), radius, 1, whiteA(0x0C))
+		fillRRect(gtx, r, radius, surfaceA(a))
+		strokeRRect(gtx, image.Rect(0, 0, size.X-1, size.Y-1), radius, 1, surfaceA(0x0C))
 	}
 }
 
@@ -952,7 +952,7 @@ func (u *UI) scrollArea(gtx layout.Context, key string, content layout.Widget) l
 		barHover := u.stepHover(&st.barHoverAmt, st.barHovered || st.barDragging)
 		thumb := image.Rect(w-barW-2, thumbY, w-2, thumbY+thumbH)
 		if barHover > 0.001 {
-			fillRRect(gtx, thumb, barW/2, whiteA(lerpByte(0, 0x90, barHover)))
+			fillRRect(gtx, thumb, barW/2, surfaceA(lerpByte(0, 0x90, barHover)))
 		}
 		barArea := clip.Rect(image.Rect(w-barW-4, 0, w, h)).Push(gtx.Ops)
 		event.Op(gtx.Ops, st)

@@ -234,7 +234,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 						}
 						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
 					}, func(fg layout.Context, sz image.Point, c *clickArea) {
-						fillHoverRRect(fg, image.Rectangle{Max: sz}, heartSize/2, whiteA(0x14), c.hoverT())
+						fillHoverRRect(fg, image.Rectangle{Max: sz}, heartSize/2, surfaceA(0x14), c.hoverT())
 					})
 					if hc.clicked && song != nil && song.ID != "" {
 						u.core.ToggleFavorite(*song)
