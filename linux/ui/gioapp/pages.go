@@ -1086,7 +1086,7 @@ func (u *UI) homeShelfWidget(title, keyPrefix string, albums []subsonic.Album, t
 	}
 }
 
-func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.Artist, th uiTheme, snap appcore.Snapshot) layout.Widget {
+func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.Artist, th uiTheme, snap appcore.Snapshot, showRefresh bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		gtx.Constraints.Min.X = W
@@ -1094,7 +1094,11 @@ func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.A
 		cover := gtx.Dp(unit.Dp(float32(spec.shelf)))
 		gap := gtx.Dp(unit.Dp(22))
 		perPage := maxInt(1, (W+gap)/(cover+gap))
-		head := u.homeShelfHeader(title, keyPrefix, th, nil, len(artists), perPage)
+		var onRefresh func()
+		if showRefresh {
+			onRefresh = func() { u.core.RefreshHome() }
+		}
+		head := u.homeShelfHeader(title, keyPrefix, th, onRefresh, len(artists), perPage)
 		hd := head(gtx)
 		listH := cover + gtx.Dp(unit.Dp(78))
 		if len(artists) == 0 {
@@ -1136,7 +1140,7 @@ func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.A
 	}
 }
 
-func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song, th uiTheme, snap appcore.Snapshot, onPlay func(int)) layout.Widget {
+func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song, th uiTheme, snap appcore.Snapshot, onPlay func(int), showRefresh bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		gtx.Constraints.Min.X = W
@@ -1144,7 +1148,11 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 		cover := gtx.Dp(unit.Dp(float32(spec.shelf)))
 		gap := gtx.Dp(unit.Dp(22))
 		perPage := maxInt(1, (W+gap)/(cover+gap))
-		head := u.homeShelfHeader(title, keyPrefix, th, nil, len(songs), perPage)
+		var onRefresh func()
+		if showRefresh {
+			onRefresh = func() { u.core.RefreshHome() }
+		}
+		head := u.homeShelfHeader(title, keyPrefix, th, onRefresh, len(songs), perPage)
 		hd := head(gtx)
 		listH := cover + gtx.Dp(unit.Dp(78))
 		if len(songs) == 0 {
@@ -1237,7 +1245,7 @@ func (u *UI) homeSectionWidget(id string, snap appcore.Snapshot, th uiTheme) lay
 		if len(artists) == 0 {
 			return nil
 		}
-		return u.homeArtistShelfWidget(i18n.T("Favorite Artists"), "home:favArtists", artists, th, snap)
+		return u.homeArtistShelfWidget(i18n.T("Favorite Artists"), "home:favArtists", artists, th, snap, true)
 	case "favoriteSongs":
 		songs := snap.LibraryStarred.Songs
 		if len(songs) == 0 {
@@ -1245,7 +1253,7 @@ func (u *UI) homeSectionWidget(id string, snap appcore.Snapshot, th uiTheme) lay
 		}
 		return u.homeSongShelfWidget(i18n.T("Favorite Songs"), "home:favSongs", songs, th, snap, func(i int) {
 			u.core.PlayList(songs, i, false)
-		})
+		}, true)
 	case "recentlyAdded":
 		if len(snap.Home.Newest) == 0 {
 			return nil
@@ -1268,22 +1276,22 @@ func (u *UI) homeSectionWidget(id string, snap appcore.Snapshot, th uiTheme) lay
 		}
 		return u.homeSongShelfWidget(i18n.T("Up Next"), "home:upnext", songs, th, snap, func(i int) {
 			u.core.QueuePlayAt(start + i)
-		})
+		}, true)
 	case "recentlyPlayed":
 		if len(snap.Home.Recent) == 0 {
 			return nil
 		}
-		return u.homeShelfWidget(i18n.T("Recently played"), "home:recent", snap.Home.Recent, th, snap, false)
+		return u.homeShelfWidget(i18n.T("Recently played"), "home:recent", snap.Home.Recent, th, snap, true)
 	case "frequentlyPlayed":
 		if len(snap.Home.Frequent) == 0 {
 			return nil
 		}
-		return u.homeShelfWidget(i18n.T("Frequently played"), "home:freq", snap.Home.Frequent, th, snap, false)
+		return u.homeShelfWidget(i18n.T("Frequently played"), "home:freq", snap.Home.Frequent, th, snap, true)
 	case "randomAlbums":
 		if len(snap.Home.Random) == 0 {
 			return nil
 		}
-		return u.homeShelfWidget(i18n.T("Random Albums"), "home:random", snap.Home.Random, th, snap, false)
+		return u.homeShelfWidget(i18n.T("Random Albums"), "home:random", snap.Home.Random, th, snap, true)
 	}
 	return nil
 }
@@ -1385,7 +1393,7 @@ func (u *UI) songsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	if start < len(all) {
 		slice = all[start:end]
 	}
-	subtitle := i18n.NSongs(len(slice))
+	subtitle := i18n.NSongs(len(all))
 	tbl := u.emptyMsg(i18n.T("No songs on this page."))
 	if len(all) == 0 {
 		tbl = u.emptyMsg(i18n.T("No songs found."))
@@ -1439,7 +1447,7 @@ func (u *UI) albumsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	}
 	return pagedTabParts{
 		key:     fmt.Sprintf("page:albums:%d", cur),
-		header:  u.pagedHeaderWidget(i18n.T("Albums"), i18n.NAlbums(len(slice)), cur, totalPages, "albums", th, func(p int) { u.pageAlbums = p }),
+		header:  u.pagedHeaderWidget(i18n.T("Albums"), i18n.NAlbums(len(all)), cur, totalPages, "albums", th, func(p int) { u.pageAlbums = p }),
 		content: grid,
 	}
 }

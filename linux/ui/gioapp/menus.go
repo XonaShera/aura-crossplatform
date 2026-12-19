@@ -184,7 +184,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 	servers := snap.Cfg.Servers
 	rowH := 40
 	sep := 9
-	ph := 12 + len(servers)*rowH + 40
+	ph := 12 + len(servers)*rowH + 80
 	if len(servers) > 0 {
 		ph += sep
 	}
@@ -237,6 +237,23 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 			fillRect(g, image.Rect(px+8, manageY+sep/2-1, pw-px-8, manageY+sep/2+1), whiteA(0x18))
 			manageY += sep
 		}
+		withRect(g, image.Rect(px, manageY, pw-px, manageY+40), func(rg layout.Context) layout.Dimensions {
+			_, c := u.clickable(rg, "servermenu:refresh", func(dg layout.Context) layout.Dimensions {
+				u.drawIconTintAt(dg, 10, (40-15)/2, "repeat", 15, colTextDim)
+				u.drawTextRow(dg, image.Rect(34, 0, pw-2*px-16, 40), i18n.T("Refresh Server"), textOptions{size: 13, color: colText})
+				return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}
+			}, func(dg layout.Context, sz image.Point, c *clickArea) {
+				if c.hovered {
+					fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
+				}
+			})
+			if c.clicked {
+				u.serverMenuOpen = false
+				u.core.RefreshServer()
+			}
+			return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}
+		})
+		manageY += 40
 		withRect(g, image.Rect(px, manageY, pw-px, manageY+40), func(rg layout.Context) layout.Dimensions {
 			_, c := u.clickable(rg, "servermenu:manage", func(dg layout.Context) layout.Dimensions {
 				u.drawTextRow(dg, image.Rect(10, 0, pw-2*px-16, 40), i18n.T("Manage servers..."), textOptions{size: 13, color: colText})

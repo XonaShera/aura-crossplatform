@@ -955,6 +955,7 @@ func (u *UI) pager(gtx layout.Context, key string, page, totalPages int, th uiTh
 				move(parsed)
 				st.ed.SetText(strconv.Itoa(page))
 			}
+			gtx.Execute(giokey.FocusCmd{})
 		}
 	}
 	// if page changed externally while unfocused, update text

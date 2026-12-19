@@ -186,6 +186,8 @@ var ru = map[string]string{
 	"Artist information is unavailable.":     "Информация об исполнителе недоступна.",
 	"File path is unavailable.":              "Путь к файлу недоступен.",
 	"Metadata editing is not available yet.": "Редактирование метаданных пока недоступно.",
+	"Refresh Server":                         "Обновить сервер",
+	"Refreshing server...":                   "Обновление сервера...",
 	"Manage servers...":                      "Управление серверами...",
 	"Switch server":                          "Сменить сервер",
 

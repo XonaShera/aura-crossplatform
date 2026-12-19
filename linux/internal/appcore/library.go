@@ -153,6 +153,13 @@ func (a *App) LoadHome() {
 }
 
 func (a *App) RefreshHome() {
+	a.RefreshServer()
+}
+
+// RefreshServer drops cached API responses and reloads the home shelves and
+// the whole library index, picking up content added on the server since the
+// last scan.
+func (a *App) RefreshServer() {
 	a.mu.Lock()
 	if a.Cfg.Snapshot().OfflineMode {
 		a.mu.Unlock()
@@ -165,6 +172,7 @@ func (a *App) RefreshHome() {
 	}
 	client.ClearCache()
 	a.mu.Lock()
+	a.setNoteLocked("Refreshing server...")
 	a.startPrefetchLocked()
 	a.loadHomeLocked()
 	a.mu.Unlock()

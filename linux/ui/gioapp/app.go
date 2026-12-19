@@ -504,6 +504,14 @@ func (u *UI) readRootPointer(gtx layout.Context) {
 		u.rootPointer.init = true
 		if pe.Kind == pointer.Press && pe.Buttons == pointer.ButtonPrimary {
 			pt := image.Pt(int(pe.Position.X), int(pe.Position.Y))
+			// A click outside a page-number field clears its focus. If the click
+			// lands inside a pager field, widget.Editor requests focus again
+			// while processing the same press.
+			for k, st := range u.editors {
+				if st != nil && strings.HasSuffix(k, ":entry") && gtx.Focused(&st.ed) {
+					gtx.Execute(key.FocusCmd{})
+				}
+			}
 			if !pt.In(u.searchRect) {
 				// Clicking anywhere outside the search capsule leaves search
 				// inactive: clear its keyboard focus and pending focus request.

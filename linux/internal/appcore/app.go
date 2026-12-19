@@ -23,7 +23,7 @@ const (
 	SongsPageSize     = 50
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
-	FavoritesPageSize = 24
+	FavoritesPageSize = 100
 	AppVersion        = "0.1.0"
 )
 

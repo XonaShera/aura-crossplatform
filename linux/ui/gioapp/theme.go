@@ -122,7 +122,7 @@ var iconAliases = map[string]string{
 	"folder-music-symbolic":              "note",
 	"view-list-symbolic":                 "playlist",
 	"queue-symbolic":                     "queue",
-	"lyrics-symbolic":                    "playlist",
+	"lyrics-symbolic":                    "lyrics",
 	"view-refresh-symbolic":              "repeat",
 	"media-optical-symbolic":             "disc",
 	"system-users-symbolic":              "person",

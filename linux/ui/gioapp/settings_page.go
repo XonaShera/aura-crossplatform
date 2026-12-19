@@ -43,7 +43,7 @@ type settingsPaneDef struct {
 var settingsPaneDefs = []settingsPaneDef{
 	{id: "servers", label: "Servers", icon: "server"},
 	{id: "playback", label: "Playback", icon: "play"},
-	{id: "lyrics", label: "Lyrics", icon: "note"},
+	{id: "lyrics", label: "Lyrics", icon: "lyrics"},
 	{id: "library", label: "Library", icon: "grid"},
 	{id: "home", label: "Home", icon: "home"},
 	{id: "downloads", label: "Downloads", icon: "download"},
