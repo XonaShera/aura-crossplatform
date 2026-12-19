@@ -613,17 +613,12 @@ func (u *UI) nowPlayingLyricsSheet(gtx layout.Context, snap appcore.Snapshot, th
 						cyScreen := float64(y+lh/2) - float64(scrollOffset)
 						op *= edgeFadeMask(cyScreen, float64(H), float64(fadeH))
 						if op > 0.01 && strings.TrimSpace(lineText) != "" {
-							fontSize := float32(lineSize) * scale
 							alpha := uint8(clamp01(float64(op)) * 255)
-							offsetY := int(float32(lh) * (1 - scale) / 2)
-							r := image.Rect(0, y+offsetY, innerW, y+offsetY+lh)
+							r := image.Rect(0, y, innerW, y+lh)
 							withRect(g, r, func(lg layout.Context) layout.Dimensions {
 								lw, lhh := innerW, lh
 								drawLine := func(dg layout.Context) layout.Dimensions {
-									u.drawTextRect(dg, image.Rect(0, 0, lw, lhh), lineText, textOptions{
-										size: unit.Sp(fontSize), color: whiteA(alpha), bold: true, wrapWords: true,
-									})
-									return layout.Dimensions{Size: image.Pt(lw, lhh)}
+									return u.drawLyricLineScaled(dg, lineText, float32(lineSize), whiteA(alpha), scale, lw, lhh)
 								}
 								_, lc := u.clickable(lg, fmt.Sprintf("lyric:%s:%d", key, li), drawLine, nil)
 								if lc.clicked {

@@ -12,6 +12,7 @@ import (
 	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
+	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/text"
@@ -632,6 +633,25 @@ func lyricScaleAt(target, idx int) float32 {
 	return 0.66
 }
 
+// drawLyricLineScaled lays out the line at its base font size and width, then
+// scales the whole text block around its left edge and vertical center. This
+// keeps line breaks fixed while the active line grows/shrinks, instead of
+// reflowing words as the font size changes.
+func (u *UI) drawLyricLineScaled(gtx layout.Context, txt string, size float32, col color.NRGBA, scale float32, lw, lh int) layout.Dimensions {
+	if scale <= 0.001 {
+		return layout.Dimensions{Size: image.Pt(lw, lh)}
+	}
+	if scale != 1 {
+		origin := f32.Pt(0, float32(lh)/2)
+		tr := op.Affine(f32.Affine2D{}.Scale(origin, f32.Pt(scale, scale))).Push(gtx.Ops)
+		defer tr.Pop()
+	}
+	u.drawTextRect(gtx, image.Rect(0, 0, lw, lh), txt, textOptions{
+		size: unit.Sp(size), color: col, bold: true, wrapWords: true,
+	})
+	return layout.Dimensions{Size: image.Pt(lw, lh)}
+}
+
 func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, key string, W, H int, compact bool) layout.Dimensions {
 	doc := snap.Lyrics.Doc
 	msg := snap.Lyrics.Message
@@ -783,18 +803,13 @@ func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, k
 							}
 						}
 						if op > 0.01 && strings.TrimSpace(lineText) != "" {
-							fontSize := float32(activeSize) * scale
 							alpha := uint8(clamp01(float64(op)) * 255)
 							textColor := textAlphaA(alpha)
-							offsetY := int(float32(lh) * (1 - scale) / 2)
-							r := image.Rect(0, y+offsetY, innerW, y+offsetY+lh)
+							r := image.Rect(0, y, innerW, y+lh)
 							withRect(g, r, func(lg layout.Context) layout.Dimensions {
 								lw, lhh := innerW, lh
 								drawLine := func(dg layout.Context) layout.Dimensions {
-									u.drawTextRect(dg, image.Rect(0, 0, lw, lhh), lineText, textOptions{
-										size: unit.Sp(fontSize), color: textColor, bold: true, wrapWords: true,
-									})
-									return layout.Dimensions{Size: image.Pt(lw, lhh)}
+									return u.drawLyricLineScaled(dg, lineText, float32(activeSize), textColor, scale, lw, lhh)
 								}
 								_, lc := u.clickable(lg, fmt.Sprintf("lyric:%s:%d", key, li), drawLine, nil)
 								if lc.clicked {
