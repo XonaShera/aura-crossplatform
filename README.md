@@ -1,3 +1,5 @@
+**🌐 Русский | [English version](readme_eng.md)**
+
 <div align="center">
 
 # ⚠️ ВАЖНО / DISCLAIMER
