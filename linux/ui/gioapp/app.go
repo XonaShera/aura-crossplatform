@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -192,11 +191,7 @@ func Run() (code int) {
 	}
 	i18n.Init(core.Snapshot().Cfg.Language)
 	ui := newUI(core)
-	appID := "dev.adrbn.Aura.Linux"
-	if runtime.GOOS == "windows" {
-		appID = "dev.adrbn.Aura.Windows"
-	}
-	app.ID = appID
+	app.ID = "dev.noan.Aura.Crossplatform"
 	app.Icon = loadWindowIcons()
 	initialWindow, restoreMode := restoredWindowState(core.Snapshot().Cfg)
 	ui.window = new(app.Window)

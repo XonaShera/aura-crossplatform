@@ -217,10 +217,10 @@ func metadataFor(st State) map[string]dbus.Variant {
 
 func trackPath(song *subsonic.Song) dbus.ObjectPath {
 	if song == nil || song.ID == "" {
-		return dbus.ObjectPath("/dev/adrbn/aura/track/0")
+		return dbus.ObjectPath("/dev/noan/aura/track/0")
 	}
 	var b strings.Builder
-	b.WriteString("/dev/adrbn/aura/track/")
+	b.WriteString("/dev/noan/aura/track/")
 	for _, r := range song.ID {
 		if (r >= 97 && r <= 122) || (r >= 65 && r <= 90) || (r >= 48 && r <= 57) || r == 95 {
 			b.WriteRune(r)

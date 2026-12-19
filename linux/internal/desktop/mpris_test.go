@@ -37,7 +37,7 @@ func TestMetadataAndTrackPath(t *testing.T) {
 	if !path.IsValid() {
 		t.Fatalf("invalid object path: %q", path)
 	}
-	if string(path) != "/dev/adrbn/aura/track/a_b_c" {
+	if string(path) != "/dev/noan/aura/track/a_b_c" {
 		t.Fatalf("path = %q", path)
 	}
 }

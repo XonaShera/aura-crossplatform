@@ -6,7 +6,7 @@
 
 ## This is NOT the official Aura client
 
-**This repository is an unofficial, Go + Gio rewrite of the Aura music client for Linux and Windows.**
+**Aura Crossplatform is an unofficial Go + Gio rewrite of the Aura music client for Linux and Windows.**
 
 **The original Aura is a native Apple/Swift client for iOS and macOS. Official repository: [github.com/adrbn/aura](https://github.com/adrbn/aura)**
 
@@ -18,32 +18,46 @@
 
 # Aura Crossplatform
 
-A cross-platform version of the Aura music client for Navidrome/Subsonic built with Go + Gio (Linux and Windows).
+An unofficial cross-platform client for Navidrome/Subsonic built with Go + Gio. It runs on Linux and Windows and covers connecting to your server, library browsing, search, playlists, favorites, playback, lyrics, and local downloads.
+
+## Windows: releases and updates
+
+- Ready-to-run builds are published on the [Releases](https://github.com/noanGit/aura-crossplatform/releases) page. The file is usually named `aura-win-<version>-x86.exe`.
+- It is a portable `.exe`: no installation or external runtime libraries are required.
+- On every launch, the Windows build checks the latest published GitHub release. If a newer version exists, the app offers to download it, verifies its size, SHA-256 digest (when provided), and PE header, then replaces `aura.exe` and restarts.
+- If the release has no `.exe` asset, the app offers to open the release page.
+
+## Privacy
+
+Aura Crossplatform has no telemetry, advertising, or developer-operated server collecting user data. Settings, passwords, cache, downloads, and history are stored locally. Network requests go only to your Navidrome/Subsonic server and the services you explicitly configure.
+
+More details: [Privacy Policy](privacy_eng.md) ([Русский](PRIVACY.md)).
 
 ## Structure
 
-- `linux/` — Go module `github.com/noanGit/aura-crossplatform/linux`: source code, assets, embedded fonts (Vavin Condensed + Source Han Sans JP for CJK/kanji), icons, and `third_party/gioui` with a local patch for Windows.
-- `win-x86/aura.exe` — ready-to-run Windows x86 GUI build (no cgo).
-- `aura_done_list.md` — porting history, completed work, and known limitations.
-- Architecture and feature details are in `linux/README.md`.
+- `linux/` — Go module `github.com/noanGit/aura-crossplatform/linux`: source code, assets, embedded fonts (Vavin Condensed + Source Han Sans JP for CJK/kanji), icons, and `third_party/gioui` with local patches;
+- `win-x86/aura.exe` — ready-to-run Windows x86 GUI build (no cgo);
+- `PRIVACY.md` — privacy policy;
+- `aura_done_list.md` — porting history, completed work, and known limitations;
+- `linux/README.md` — architecture and feature details.
 
 ## Dependencies
 
 ### Common (Go)
 
 - **Go 1.27+** (`go 1.27.5` in `go.mod`), the standard library, and the modules listed in `go.mod`:
-  - `gioui.org` — UI/rendering (the project uses a local copy of `linux/third_party/gioui` with a Windows patch);
+  - `gioui.org` — UI/rendering (the project uses a local copy of `linux/third_party/gioui` with Windows/Linux patches);
   - `github.com/godbus/dbus/v5` — MPRIS on Linux;
   - `github.com/hajimehoshi/go-mp3` — MP3 decoder for the Windows player;
   - `golang.org/x/sys` — Windows API (`winmm`, `user32`, locale, MessageBox).
-- Network access to Navidrome/Subsonic (HTTP/HTTPS) and `lrclib.net` for lyrics.
+- Network access to Navidrome/Subsonic (HTTP/HTTPS), `lrclib.net` for lyrics, and GitHub Releases for Windows update checks.
 
 ### Linux
 
 Build requirements (requires cgo and system headers; GTK/libadwaita are **not** needed):
 
 - C compiler: `gcc`/`clang`, `pkg-config`;
-- GStreamer 1.0: `gstreamer-1.0` (dev package with `gst/gst.h`), plus the `base`, `good`, `bad`, and `ugly` plugins (for MP3/AAC and network streams; `libav` optional);
+- GStreamer 1.0: `gstreamer-1.0` (dev package with `gst/gst.h`) and the `base`, `good`, `bad`, `ugly` plugins (MP3/AAC and network streams; `libav` optional);
 - Gio:
   - X11: `libx11`, `libxkbcommon`, `libxkbcommon-x11`, `libx11-xcb`, `libxcursor`, `libxfixes`;
   - Wayland: `wayland-client`, `wayland-cursor`, `wayland-egl`;
@@ -64,9 +78,9 @@ For Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-go
 
 Runtime requirements:
 
-- An X11 or Wayland compositor plus working GPU/EGL (Mesa);
+- An X11 or Wayland compositor and working GPU/EGL (Mesa);
 - PulseAudio/PipeWire/ALSA for audio (via GStreamer);
-- A D-Bus session bus for MPRIS (without it, the app runs without MPRIS);
+- A D-Bus session bus for MPRIS (the app works without MPRIS if unavailable);
 - Fonts and icons are embedded in the binary, so no system icon theme is required.
 
 ### Windows
@@ -79,16 +93,16 @@ Build requirements:
   ```sh
   GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o aura.exe ./cmd/aura
   ```
-- The icon and DPI manifest are already embedded in `linux/cmd/aura/rsrc_windows_*.syso`.
+- The icon and DPI manifest are embedded in `linux/cmd/aura/rsrc_windows_*.syso`.
 
 Runtime requirements:
 
-- Windows 10/11 (the x86 build runs on both 32-bit and 64-bit Windows; the amd64 build is 64-bit only);
+- Windows 10/11 (the x86 build runs on 32-bit and 64-bit Windows; the amd64 build is 64-bit only);
 - System `d3d11.dll`/`dxgi.dll`/`winmm.dll` (included with Windows) — audio via `waveOut`, rendering via Direct3D 11;
 - Network access to Subsonic/Navidrome; the server transcodes streams to MP3 (`format=mp3`), so no external codecs are needed;
-- No separate runtime libraries or installation are required — just a single `aura.exe`.
+- No separate runtime libraries or installation are required — a single `aura.exe` is enough.
 
-Optional for releases: `signtool`/an Authenticode certificate, only if the exe is signed.
+Optional for releases: `signtool`/an Authenticode certificate, if the exe is signed.
 
 ## Building
 
@@ -99,7 +113,7 @@ go vet ./...
 go build -o bin/aura ./cmd/aura
 
 # Static single-file Linux build (launcher + embedded runtime,
-# no external GStreamer; requires a GPU/EGL driver and an ALSA server)
+# no external GStreamer; needs a GPU/EGL driver and an ALSA server)
 make static            # -> bin/aura (statically linked ELF)
 
 # Windows (pure Go, no cgo)
@@ -109,7 +123,7 @@ make windows-amd64     # -> ../win-x64/aura.exe
 
 ## Keyboard Shortcuts
 
-Windows/Linux adaptations of the official Aura shortcuts (`⌘` → `Ctrl`; not intercepted while typing in text fields):
+Windows/Linux shortcuts (adapted from `⌘` to `Ctrl`; not intercepted while typing in text fields):
 
 | Keys | Action |
 |---|---|
@@ -129,10 +143,16 @@ Windows/Linux adaptations of the official Aura shortcuts (`⌘` → `Ctrl`; not 
 
 ## Features
 
-- Connecting to Navidrome/Subsonic, library browsing, search, playlists, favorites, and queue.
-- Player: fade, crossfade, volume, Now Playing with synchronized lyrics (LRCLIB).
-- Discord Rich Presence (Linux and Windows): cover, title, artist, album, and track progress in the "Listening" card; can be disabled with `"discord_enabled": false`, and the application ID can be set with `"discord_client_id"`.
-- Made For You, Wrapped, Downloads/local playback, playlist CRUD.
-- Full settings panel styled after the official Aura and MPRIS on Linux.
+- Navidrome/Subsonic: connection, library, search, playlists, favorites, queue, and server operations.
+- Player: fade, crossfade, volume, 5-band equalizer, tuner (pitch/speed); lossless FLAC/MP3 and fast HTTP Range seeking on Windows and Linux static.
+- Now Playing: cover art, synchronized LRCLIB lyrics, optional translation via Gemini.
+- Discord Rich Presence (Linux/Windows) over local IPC; can be disabled in settings or with `"discord_enabled": false`.
+- Made For You, Wrapped, downloads and offline playback, playlist CRUD, WebP/GIF covers.
+- Settings, MPRIS on Linux, remembered window size and maximized/fullscreen state.
+- Windows updater that checks GitHub Releases on every launch.
 
-The original Apple/Swift Aura client sources are not part of this repository and are used only as a behavior reference.
+## Attribution
+
+The original Apple/Swift Aura client © 2026 adrbn is distributed under GPL-3.0: [github.com/adrbn/aura](https://github.com/adrbn/aura). The original client's sources are not part of this repository; Aura Crossplatform is an unofficial modified Go version and is not affiliated with the original project's author.
+
+Aura Crossplatform is distributed under the **GNU General Public License v3.0 (GPL-3.0)**. The full license text is in [LICENSE](LICENSE).

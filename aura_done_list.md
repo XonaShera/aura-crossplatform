@@ -482,8 +482,7 @@ Playlists, Search + подсказки, Album/Artist/Playlist detail, Settings,
   `cmd/aura/rsrc_windows_386.syso` и `rsrc_windows_amd64.syso` (иконка 6
   размеров + DPI-awareness PerMonitorV2 + common controls v6 + longPathAware).
 - `Makefile`: цели `windows` (386 по умолчанию), `windows-386`, `windows-amd64`.
-- `ui/gioapp/app.go`: `app.ID` — `dev.adrbn.Aura.Windows` на Windows,
-  `dev.adrbn.Aura.Linux` на Linux; ошибки пишутся в
+- `ui/gioapp/app.go`: `app.ID` — `dev.noan.Aura.Crossplatform` на Linux и Windows; ошибки пишутся в
   `%LocalAppData%\aura\aura.log` (плюс stderr) через `log_windows.go`.
 - `internal/subsonic/client.go`: имя клиента `Aura for Windows` на Windows.
 - `internal/secrets/store_test.go`: проверка POSIX-прав пропускается на Windows.

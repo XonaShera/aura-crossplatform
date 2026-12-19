@@ -775,9 +775,8 @@ func (u *UI) settingsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			} else {
 				u.drawTextAt(g, g.Dp(unit.Dp(18)), g.Dp(unit.Dp(12)), i18n.T("Settings"), textOptions{size: 38, color: colText, heading: true})
 			}
-			supportH := g.Dp(unit.Dp(48))
 			navTop := titleH
-			navH := H - navTop - supportH - g.Dp(unit.Dp(6))
+			navH := H - navTop - g.Dp(unit.Dp(6))
 			if navH < g.Dp(unit.Dp(40)) {
 				navH = g.Dp(unit.Dp(40))
 			}
@@ -832,30 +831,6 @@ func (u *UI) settingsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 					return layout.Dimensions{Size: image.Pt(cw, y+cg.Dp(unit.Dp(4)))}
 				})
 				return layout.Dimensions{Size: image.Pt(navW, navH)}
-			})
-			btnH := g.Dp(unit.Dp(36))
-			by := H - g.Dp(unit.Dp(10)) - btnH
-			padX := g.Dp(unit.Dp(10))
-			br := image.Rect(padX, by, navW-padX, by+btnH)
-			withRect(g, br, func(bg layout.Context) layout.Dimensions {
-				label := i18n.T("Support Aura")
-				if compact {
-					label = ""
-				}
-				u.button(bg, "settings:support", buttonSpec{
-					Label:       label,
-					Icon:        "heart",
-					IconSize:    15,
-					W:           br.Dx(),
-					H:           btnH,
-					Flat:        true,
-					TextSize:    13,
-					HasIconTint: true,
-					IconTint:    th.accent,
-				}, th, func() {
-					_ = u.core.OpenURL("https://ko-fi.com/adrbn")
-				})
-				return layout.Dimensions{Size: image.Pt(br.Dx(), btnH)}
 			})
 			return layout.Dimensions{Size: image.Pt(navW, H)}
 		})
@@ -2500,9 +2475,7 @@ func (u *UI) settingsAboutPane(snap appcore.Snapshot, th uiTheme) layout.Widget 
 
 	links := u.settingsCard(i18n.T("Links"),
 		u.settingsLinkRow("settings:about:link:source", i18n.T("Source & updates"), "https://github.com/noanGit/aura-crossplatform", th),
-		u.settingsLinkRow("settings:about:link:website", i18n.T("Website"), "https://aura.adrbn.dev", th),
-		u.settingsLinkRow("settings:about:link:privacy", i18n.T("Privacy Policy"), "https://aura.adrbn.dev/privacy", th),
-		u.settingsNote(i18n.T("Crafted with care in Italy"), colMuted),
+		u.settingsLinkRow("settings:about:link:privacy", i18n.T("Privacy Policy"), "https://github.com/noanGit/aura-crossplatform/blob/main/PRIVACY.md", th),
 	)
 
 	logoutLabel := i18n.T("Log Out")

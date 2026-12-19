@@ -6,7 +6,7 @@
 
 ## Это НЕ официальный клиент Aura
 
-**Этот репозиторий — неофициальная переписанная на Go + Gio версия музыкального клиента Aura для Linux и Windows.**
+**Aura Crossplatform — неофициальная переписанная на Go + Gio версия музыкального клиента Aura для Linux и Windows.**
 
 **Оригинальный Aura — нативный Apple/Swift-клиент для iOS и macOS. Официальный репозиторий: [github.com/adrbn/aura](https://github.com/adrbn/aura)**
 
@@ -18,32 +18,46 @@
 
 # Aura Crossplatform
 
-Кроссплатформенная версия музыкального клиента Aura для Navidrome/Subsonic на Go + Gio (Linux и Windows).
+Неофициальный кроссплатформенный клиент для Navidrome/Subsonic на Go + Gio. Работает на Linux и Windows: подключение к вашему серверу, библиотека, поиск, плейлисты, избранное, воспроизведение, тексты песен и локальные загрузки.
+
+## Windows: релизы и обновления
+
+- Готовые сборки публикуются в разделе [Releases](https://github.com/noanGit/aura-crossplatform/releases). Обычно файл называется `aura-win-<версия>-x86.exe`.
+- Это портативный `.exe`: установка и внешние runtime-библиотеки не нужны.
+- При каждом запуске Windows-сборка проверяет последний опубликованный релиз на GitHub. Если версия новее, приложение предлагает скачать обновление, проверяет размер, SHA-256 (если он указан) и PE-заголовок, затем заменяет `aura.exe` и перезапускается.
+- Если в релизе нет `.exe`-ассета, приложение предложит открыть страницу релиза.
+
+## Конфиденциальность
+
+У Aura Crossplatform нет телеметрии, рекламы и собственного сервера, собирающего данные пользователей. Настройки, пароли, кэш, загрузки и история хранятся локально. Сетевые запросы идут только к вашему Navidrome/Subsonic и сервисам, которые вы явно настроили.
+
+Подробнее: [Политика конфиденциальности](PRIVACY.md) ([English](privacy_eng.md)).
 
 ## Структура
 
-- `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальным патчем для Windows.
-- `win-x86/aura.exe` — готовая Windows x86 GUI-сборка (без cgo).
-- `aura_done_list.md` — история переноса, список сделанного и известные ограничения.
-- Подробности по архитектуре и функциям — в `linux/README.md`.
+- `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальными патчами;
+- `win-x86/aura.exe` — готовая Windows x86 GUI-сборка (без cgo);
+- `PRIVACY.md` — политика конфиденциальности;
+- `aura_done_list.md` — история переноса, список сделанного и известные ограничения;
+- `linux/README.md` — подробности по архитектуре и функциям.
 
 ## Зависимости
 
 ### Общие (Go)
 
-- **Go 1.27+** (в `go.mod` указан `go 1.27.5`), стандартная библиотека + модули из `go.mod`:
-  - `gioui.org` — UI/рендер (в проекте используется локальная копия `linux/third_party/gioui` с патчем для Windows);
+- **Go 1.27+** (`go 1.27.5` в `go.mod`), стандартная библиотека и модули из `go.mod`:
+  - `gioui.org` — UI/рендеринг (используется локальная копия `linux/third_party/gioui` с патчами для Windows/Linux);
   - `github.com/godbus/dbus/v5` — MPRIS на Linux;
   - `github.com/hajimehoshi/go-mp3` — MP3-декодер для Windows-плеера;
   - `golang.org/x/sys` — Windows API (`winmm`, `user32`, локаль, MessageBox).
-- Сеть до Navidrome/Subsonic (HTTP/HTTPS) и до `lrclib.net` для текстов песен.
+- Сеть до Navidrome/Subsonic (HTTP/HTTPS), `lrclib.net` для текстов песен и GitHub Releases для проверки обновлений Windows.
 
 ### Linux
 
 Сборка (нужны cgo и системные заголовки; GTK/libadwaita **не** нужны):
 
 - компилятор C: `gcc`/`clang`, `pkg-config`;
-- GStreamer 1.0: `gstreamer-1.0` (dev-пакет с `gst/gst.h`), плюс плагины `base`, `good`, `bad`, `ugly` (для MP3/AAC и сетевого потока; опционально `libav`);
+- GStreamer 1.0: `gstreamer-1.0` (dev-пакет с `gst/gst.h`), плагины `base`, `good`, `bad`, `ugly` (MP3/AAC и сетевой поток; опционально `libav`);
 - Gio:
   - X11: `libx11`, `libxkbcommon`, `libxkbcommon-x11`, `libx11-xcb`, `libxcursor`, `libxfixes`;
   - Wayland: `wayland-client`, `wayland-cursor`, `wayland-egl`;
@@ -62,12 +76,12 @@ sudo apt install build-essential pkg-config libgstreamer1.0-dev \
 
 Для Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly libx11 libxkbcommon libxkbcommon-x11 libxcb libxcursor libxfixes wayland mesa`.
 
-Работа во время запуска:
+Требования во время работы:
 
-- X11 или Wayland-композитор + работающий GPU/EGL (Mesa);
+- X11 или Wayland-композитор и работающий GPU/EGL (Mesa);
 - PulseAudio/PipeWire/ALSA для звука (через GStreamer);
-- D-Bus session bus — для MPRIS (если шины нет, приложение работает без MPRIS);
-- шрифты и иконки встроены в бинарник, системный icon theme не требуется.
+- D-Bus session bus для MPRIS (без него приложение работает без MPRIS);
+- шрифты и иконки встроены в бинарник, системная тема иконок не требуется.
 
 ### Windows
 
@@ -79,16 +93,16 @@ sudo apt install build-essential pkg-config libgstreamer1.0-dev \
   ```sh
   GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o aura.exe ./cmd/aura
   ```
-- иконка и DPI-манифест уже встроены в `linux/cmd/aura/rsrc_windows_*.syso`.
+- иконка и DPI-манифест встроены в `linux/cmd/aura/rsrc_windows_*.syso`.
 
 Запуск:
 
-- Windows 10/11 (x86-сборка запускается и на 32-битной, и на 64-битной Windows; amd64-сборка — только 64-битная);
-- системные `d3d11.dll`/`dxgi.dll`/`winmm.dll` (входят в Windows) — аудио через `waveOut`, рендер через Direct3D 11;
-- сетевой доступ к Subsonic/Navidrome; сервер транскодирует поток в MP3 (`format=mp3`), поэтому внешние кодеки не нужны;
-- отдельных runtime-библиотек или установки не требуется — один `aura.exe`.
+- Windows 10/11 (x86-сборка запускается на 32-битной и 64-битной Windows; amd64-сборка — только 64-битная);
+- системные `d3d11.dll`/`dxgi.dll`/`winmm.dll` (входят в Windows) — звук через `waveOut`, рендеринг через Direct3D 11;
+- сетевой доступ к Subsonic/Navidrome; сервер транскодирует поток в MP3 (`format=mp3`), внешние кодеки не нужны;
+- отдельных runtime-библиотек и установки не требуется — достаточно одного `aura.exe`.
 
-Опционально для релизов: `signtool`/сертификат Authenticode, только если exe подписывается.
+Опционально для релизов: `signtool`/сертификат Authenticode, если exe подписывается.
 
 ## Сборка
 
@@ -99,8 +113,8 @@ go vet ./...
 go build -o bin/aura ./cmd/aura
 
 # Статический single-file Linux-билд (launcher + встроенный runtime,
-# без внешнего GStreamer; требует системный GPU/EGL и ALSA-сервер)
-make static            # -> bin/aura (ELF statically linked)
+# без внешнего GStreamer; нужен системный GPU/EGL и ALSA-сервер)
+make static            # -> bin/aura (статический ELF)
 
 # Windows (чистый Go, без cgo)
 make windows-386       # -> ../win-x86/aura.exe
@@ -109,7 +123,7 @@ make windows-amd64     # -> ../win-x64/aura.exe
 
 ## Горячие клавиши
 
-Адаптированные под Windows/Linux бинды официального Aura (`⌘` → `Ctrl`; в текстовых полях не перехватываются):
+Бинды для Windows/Linux (адаптированные с `⌘` на `Ctrl`; в текстовых полях не перехватываются):
 
 | Клавиши | Действие |
 |---|---|
@@ -119,7 +133,7 @@ make windows-amd64     # -> ../win-x64/aura.exe
 | `Ctrl+Shift+S` | Shuffle |
 | `Ctrl+R` | Repeat |
 | `Ctrl+L` | Добавить/убрать из избранного |
-| `Ctrl+Shift+L` | Показать/скрыть Now Playing (lyrics) |
+| `Ctrl+Shift+L` | Показать/скрыть Now Playing (текст песни) |
 | `Ctrl+Shift+A` / `Ctrl+Shift+R` | Перейти к альбому / артисту текущего трека |
 | `Ctrl+F` | Фокус на поиск |
 | `Ctrl+,` | Настройки |
@@ -129,10 +143,16 @@ make windows-amd64     # -> ../win-x64/aura.exe
 
 ## Возможности
 
-- Подключение к Navidrome/Subsonic, библиотека, поиск, плейлисты, избранное, очередь.
-- Плеер: fade, crossfade, громкость, Now Playing с синхронизированными lyrics (LRCLIB).
-- Discord Rich Presence (Linux и Windows): обложка, название, артист, альбом и прогресс трека в карточке «Listening»; отключается через `"discord_enabled": false`, ID приложения можно задать в `"discord_client_id"`.
-- Made For You, Wrapped, Downloads/локальное воспроизведение, CRUD плейлистов.
-- Полная панель настроек в стиле официального Aura и MPRIS на Linux.
+- Navidrome/Subsonic: подключение, библиотека, поиск, плейлисты, избранное, очередь и серверные операции.
+- Плеер: fade, crossfade, громкость, 5-полосный эквалайзер, тюнер (pitch/скорость); lossless FLAC/MP3 и быстрый seek через HTTP Range на Windows и Linux static.
+- Now Playing: обложка, синхронизированные тексты LRCLIB, необязательный перевод через Gemini.
+- Discord Rich Presence (Linux/Windows) через локальный IPC; отключается в настройках или через `"discord_enabled": false`.
+- Made For You, Wrapped, загрузки и офлайн-воспроизведение, CRUD плейлистов, WebP/GIF-обложки.
+- Настройки, MPRIS на Linux, запоминание размера окна и состояния maximized/fullscreen.
+- Windows-апдейтер, проверяющий релизы GitHub при каждом запуске.
 
-Исходники оригинального Apple/Swift-клиента Aura не входят в этот репозиторий и используются только как эталон поведения.
+## Атрибуция
+
+Оригинальный Apple/Swift-клиент Aura © 2026 adrbn распространяется под лицензией GPL-3.0: [github.com/adrbn/aura](https://github.com/adrbn/aura). Исходники оригинального клиента не входят в этот репозиторий; Aura Crossplatform — неофициальная изменённая Go-версия и не связана с автором оригинального проекта.
+
+Aura Crossplatform распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)**. Полный текст лицензии — в файле [LICENSE](LICENSE).
