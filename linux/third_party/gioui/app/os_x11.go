@@ -556,6 +556,48 @@ func (w *x11Window) destroy() {
 	w.x = nil
 }
 
+// syncWindowMode reads the window manager's _NET_WM_STATE property and updates
+// the tracked mode when the user maximizes, fullscreens or restores the window.
+func (w *x11Window) syncWindowMode() bool {
+	var actualType C.Atom
+	var actualFormat C.int
+	var nitems, bytesAfter C.ulong
+	var prop *C.uchar
+	status := C.XGetWindowProperty(w.x, w.xw, w.atoms.wmState, 0, 1024, C.False, C.XA_ATOM,
+		&actualType, &actualFormat, &nitems, &bytesAfter, &prop)
+	if status != C.Success {
+		return false
+	}
+	if prop != nil {
+		defer C.XFree(unsafe.Pointer(prop))
+	}
+	fullscreen, maxHorz, maxVert := false, false, false
+	if prop != nil && actualType == C.XA_ATOM && actualFormat == 32 && nitems > 0 {
+		atoms := unsafe.Slice((*C.ulong)(unsafe.Pointer(prop)), int(nitems))
+		for _, a := range atoms {
+			switch C.Atom(a) {
+			case w.atoms.wmStateFullscreen:
+				fullscreen = true
+			case w.atoms.wmStateMaximizedHorz:
+				maxHorz = true
+			case w.atoms.wmStateMaximizedVert:
+				maxVert = true
+			}
+		}
+	}
+	mode := Windowed
+	if fullscreen {
+		mode = Fullscreen
+	} else if maxHorz && maxVert {
+		mode = Maximized
+	}
+	if mode == w.config.Mode {
+		return false
+	}
+	w.config.Mode = mode
+	return true
+}
+
 // atom is a wrapper around XInternAtom. Callers should cache the result
 // in order to limit round-trips to the X server.
 func (w *x11Window) atom(name string, onlyIfExists bool) C.Atom {
@@ -731,11 +773,23 @@ func (h *x11EventHandler) handleEvents() bool {
 			w.ibus.Focused(false)
 		case C.ConfigureNotify: // window configuration change
 			cevt := (*C.XConfigureEvent)(unsafe.Pointer(xev))
+			changed := false
 			if sz := image.Pt(int(cevt.width), int(cevt.height)); sz != w.config.Size {
 				w.config.Size = sz
+				changed = true
+			}
+			if w.syncWindowMode() {
+				changed = true
+			}
+			if changed {
 				w.ProcessEvent(ConfigEvent{Config: w.config})
 			}
 			// redraw will be done by a later expose event
+		case C.PropertyNotify:
+			pevt := (*C.XPropertyEvent)(unsafe.Pointer(xev))
+			if pevt.atom == w.atoms.wmState && w.syncWindowMode() {
+				w.ProcessEvent(ConfigEvent{Config: w.config})
+			}
 		case C.SelectionNotify:
 			cevt := (*C.XSelectionEvent)(unsafe.Pointer(xev))
 			prop := w.atoms.clipboardContent
@@ -879,7 +933,8 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 			C.KeyPressMask | C.KeyReleaseMask | // keyboard
 			C.ButtonPressMask | C.ButtonReleaseMask | // mouse clicks
 			C.PointerMotionMask | // mouse movement
-			C.StructureNotifyMask, // resize
+			C.StructureNotifyMask | // resize
+			C.PropertyChangeMask, // _NET_WM_STATE
 		background_pixmap: C.None,
 		override_redirect: C.False,
 	}

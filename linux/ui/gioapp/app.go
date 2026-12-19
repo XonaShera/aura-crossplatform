@@ -58,10 +58,13 @@ type UI struct {
 	clicks  map[string]*clickArea
 	frameID uint64
 	frameDT time.Duration
-	editors map[string]*editorState
-	sliders map[string]*sliderState
-	scrolls map[string]*scrollState
-	lists   map[string]*layout.List
+
+	windowMetric     unit.Metric
+	haveWindowMetric bool
+	editors          map[string]*editorState
+	sliders          map[string]*sliderState
+	scrolls          map[string]*scrollState
+	lists            map[string]*layout.List
 
 	homeShelfPages map[string]int
 
@@ -166,6 +169,8 @@ type UI struct {
 	downloadsConfirmDeadline  time.Time
 	downloadConfirmFileID     string
 
+	update updateUIState
+
 	// equalizer band faders
 	eqFaderStates [config.EqualizerBandCount]eqFaderState
 }
@@ -193,18 +198,33 @@ func Run() (code int) {
 	}
 	app.ID = appID
 	app.Icon = loadWindowIcons()
+	initialWindow, restoreMode := restoredWindowState(core.Snapshot().Cfg)
 	ui.window = new(app.Window)
 	ui.window.Option(
 		app.Title("Aura"),
-		app.Size(1440, 900),
+		app.Size(unit.Dp(float32(initialWindow.width)), unit.Dp(float32(initialWindow.height))),
 		app.MinSize(800, 600),
 		app.Decorated(true),
 	)
+	// Start windowed at the last normal size, then restore maximized/fullscreen
+	// once the window exists. This keeps the saved normal size as the restore
+	// geometry when the user later leaves maximized/fullscreen mode.
+	restoreModePending := restoreMode != app.Windowed
+	saver := newWindowStateSaver(core, initialWindow)
 	for {
 		e := ui.window.Event()
+		if restoreModePending {
+			restoreModePending = false
+			if _, destroyed := e.(app.DestroyEvent); !destroyed {
+				ui.window.Option(restoreMode.Option())
+			}
+		}
 		ui.handlePlatformEvent(e)
 		switch e := e.(type) {
+		case app.ConfigEvent:
+			ui.observeWindowConfig(e.Config, saver)
 		case app.DestroyEvent:
+			saver.flushNow()
 			core.Close()
 			if e.Err != nil {
 				reportFatal(fmt.Errorf("window closed with error: %w", e.Err), nil)
@@ -217,6 +237,7 @@ func Run() (code int) {
 				ui.Frame(gtx)
 				return nil
 			}); err != nil {
+				saver.flushNow()
 				core.Close()
 				if fp, ok := err.(*framePanic); ok {
 					reportFatal(fp.err, fp.stack)
@@ -226,6 +247,11 @@ func Run() (code int) {
 				return 1
 			}
 			e.Frame(gtx.Ops)
+			if ui.update.quitRequested {
+				saver.flushNow()
+				core.Close()
+				return 0
+			}
 		}
 	}
 }
@@ -252,6 +278,7 @@ func newUI(core *appcore.App) *UI {
 		lastFrame:      time.Now(),
 		settingsPane:   "servers",
 		settingsInit:   map[string]bool{},
+		update:         newUpdateUIState(),
 	}
 }
 
@@ -274,6 +301,8 @@ func (u *UI) fillWelcome(srv subsonic.Server) {
 }
 
 func (u *UI) Frame(gtx layout.Context) {
+	u.windowMetric = gtx.Metric
+	u.haveWindowMetric = true
 	u.frameID++
 	defer u.clearStaleClickStates()
 	snap := u.core.Snapshot()
@@ -285,6 +314,8 @@ func (u *UI) Frame(gtx layout.Context) {
 		u.sectionRoute = snap.Route.Name
 	}
 	u.startup(snap)
+	u.maybeStartUpdateCheck()
+	u.pollUpdateEvents()
 	u.core.SetLyricsActive(u.lyricsOpen || u.nowPlayingOpen)
 
 	dt := gtx.Now.Sub(u.lastFrame)
@@ -373,6 +404,9 @@ func (u *UI) Frame(gtx layout.Context) {
 			u.drawServerMenuOverlay(gtx, snap, w, h)
 		}
 		u.drawModals(gtx, snap, th, w, h)
+	}
+	if u.update.modalOpen {
+		u.drawUpdateModal(gtx, th, w, h)
 	}
 
 	// register global pointer tracker last so it sees all events, but passes them through

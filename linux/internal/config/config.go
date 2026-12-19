@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/adrbn/aura/linux/internal/subsonic"
@@ -106,6 +107,23 @@ func DefaultMixPreferences() MixPreferences {
 	}
 }
 
+const (
+	WindowModeWindowed   = "windowed"
+	WindowModeMaximized  = "maximized"
+	WindowModeFullscreen = "fullscreen"
+)
+
+func NormalizeWindowMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case WindowModeMaximized:
+		return WindowModeMaximized
+	case WindowModeFullscreen:
+		return WindowModeFullscreen
+	default:
+		return WindowModeWindowed
+	}
+}
+
 var DefaultHomeSectionOrder = []string{
 	"favoriteArtists",
 	"favoriteSongs",
@@ -163,6 +181,9 @@ type Config struct {
 	DiscordClientID        string            `json:"discord_client_id,omitempty"`
 	EQPreset               string            `json:"eq_preset,omitempty"`
 	EQCustomBands          []float64         `json:"eq_custom_bands,omitempty"`
+	WindowWidth            int               `json:"window_width,omitempty"`
+	WindowHeight           int               `json:"window_height,omitempty"`
+	WindowMode             string            `json:"window_mode,omitempty"`
 }
 
 func Default() Config {
@@ -195,6 +216,9 @@ func Default() Config {
 		DiscordEnabled:      true,
 		EQPreset:            EqualizerDefaultPreset,
 		EQCustomBands:       []float64{0, 0, 0, 0, 0},
+		WindowWidth:         1440,
+		WindowHeight:        900,
+		WindowMode:          WindowModeWindowed,
 	}
 }
 
@@ -223,6 +247,13 @@ func normalizeHomeSectionOrder(order []string) []string {
 
 func normalizeConfig(c *Config) {
 	c.HomeSectionOrder = normalizeHomeSectionOrder(c.HomeSectionOrder)
+	if c.WindowWidth <= 0 {
+		c.WindowWidth = Default().WindowWidth
+	}
+	if c.WindowHeight <= 0 {
+		c.WindowHeight = Default().WindowHeight
+	}
+	c.WindowMode = NormalizeWindowMode(c.WindowMode)
 	if c.MixPreferences.Length <= 0 {
 		c.MixPreferences.Length = DefaultMixPreferences().Length
 	}

@@ -531,6 +531,13 @@ var ru = map[string]string{
 	"256 kbps":                   "256 кбит/с",
 	"320 kbps":                   "320 кбит/с",
 	"last.fm/api/account/create": "last.fm/api/account/create",
+	"Update Available":           "Доступно обновление",
+	"A new version of Aura is available: v%s (current: v%s). Download it now? Aura will restart after installing.": "Доступна новая версия Aura: v%s (текущая: v%s). Скачать обновление сейчас? После установки Aura перезапустится.",
+	"Downloading update... %d%%": "Загрузка обновления... %d%%",
+	"Downloading... %d%%":        "Загрузка... %d%%",
+	"Update failed: %s":          "Ошибка обновления: %s",
+	"Open Release Page":          "Открыть страницу релиза",
+	"Later":                      "Позже",
 }
 
 func Init(setting string) {

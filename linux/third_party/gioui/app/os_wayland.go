@@ -581,12 +581,42 @@ func gio_onToplevelClose(data unsafe.Pointer, topLvl *C.struct_xdg_toplevel) {
 	w.requestClose()
 }
 
+func wlArrayContainsUint32(arr *C.struct_wl_array, want C.uint32_t) bool {
+	if arr == nil || arr.data == nil || arr.size < C.size_t(unsafe.Sizeof(want)) {
+		return false
+	}
+	n := int(arr.size / C.size_t(unsafe.Sizeof(want)))
+	values := unsafe.Slice((*C.uint32_t)(arr.data), n)
+	for _, v := range values {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
 //export gio_onToplevelConfigure
 func gio_onToplevelConfigure(data unsafe.Pointer, topLvl *C.struct_xdg_toplevel, width, height C.int32_t, states *C.struct_wl_array) {
 	w := callbackLoad(data).(*window)
+	mode := Windowed
+	switch {
+	case wlArrayContainsUint32(states, C.XDG_TOPLEVEL_STATE_FULLSCREEN):
+		mode = Fullscreen
+	case wlArrayContainsUint32(states, C.XDG_TOPLEVEL_STATE_MAXIMIZED):
+		mode = Maximized
+	case w.config.Mode == Minimized:
+		mode = Minimized
+	}
+	modeChanged := mode != w.config.Mode
+	if modeChanged {
+		w.config.Mode = mode
+	}
 	if width != 0 && height != 0 {
 		w.size = image.Pt(int(width), int(height))
 		w.updateOpaqueRegion()
+	}
+	if modeChanged {
+		w.ProcessEvent(ConfigEvent{Config: w.config})
 	}
 }
 

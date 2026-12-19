@@ -29,6 +29,11 @@ func (u *UI) closePlaylistModals() {
 
 // closeTopModal closes the topmost modal overlay and reports whether one was open.
 func (u *UI) closeTopModal() bool {
+	if u.update.modalOpen && !u.update.downloading {
+		u.update.modalOpen = false
+		u.update.errMsg = ""
+		return true
+	}
 	switch {
 	case u.playlistCreateOpen:
 		u.playlistCreateOpen = false

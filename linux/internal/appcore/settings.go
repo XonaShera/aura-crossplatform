@@ -153,6 +153,21 @@ func normalizeMixPreferences(prefs config.MixPreferences) config.MixPreferences 
 	return prefs
 }
 
+// SaveWindowState persists the last windowed size (in dp) and window mode so
+// the next launch restores the same window geometry.
+func (a *App) SaveWindowState(width, height int, mode string) error {
+	mode = config.NormalizeWindowMode(mode)
+	if width <= 0 || height <= 0 {
+		snap := a.Cfg.Snapshot()
+		width, height = snap.WindowWidth, snap.WindowHeight
+	}
+	return a.Cfg.Update(func(c *config.Config) {
+		c.WindowWidth = width
+		c.WindowHeight = height
+		c.WindowMode = mode
+	})
+}
+
 func (a *App) SetAppearance(mode string) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	switch mode {

@@ -245,3 +245,42 @@ func TestSnapshotDeepCopiesSlicesAndNormalizes(t *testing.T) {
 		t.Fatal("explicitly disabled mood replaced by defaults")
 	}
 }
+
+func TestWindowStateDefaultsNormalizeAndRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	paths := testPaths(dir)
+	store, err := Open(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := store.Snapshot()
+	if def.WindowWidth != 1440 || def.WindowHeight != 900 || def.WindowMode != WindowModeWindowed {
+		t.Fatalf("window defaults = %dx%d %q", def.WindowWidth, def.WindowHeight, def.WindowMode)
+	}
+	if err := store.Update(func(cfg *Config) {
+		cfg.WindowWidth = 1234
+		cfg.WindowHeight = 777
+		cfg.WindowMode = "MAXIMIZED"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.Snapshot()
+	if got.WindowWidth != 1234 || got.WindowHeight != 777 || got.WindowMode != WindowModeMaximized {
+		t.Fatalf("window state round-trip = %dx%d %q", got.WindowWidth, got.WindowHeight, got.WindowMode)
+	}
+	if err := reopened.Update(func(cfg *Config) {
+		cfg.WindowWidth = 0
+		cfg.WindowHeight = -10
+		cfg.WindowMode = "bogus"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	normalized := reopened.Snapshot()
+	if normalized.WindowWidth != 1440 || normalized.WindowHeight != 900 || normalized.WindowMode != WindowModeWindowed {
+		t.Fatalf("normalized window state = %dx%d %q", normalized.WindowWidth, normalized.WindowHeight, normalized.WindowMode)
+	}
+}
