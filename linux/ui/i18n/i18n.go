@@ -192,6 +192,7 @@ var ru = map[string]string{
 	"Refresh Server":                         "Обновить сервер",
 	"Refreshing server...":                   "Обновление сервера...",
 	"Manage servers...":                      "Управление серверами...",
+	"Incognito Mode":                         "Режим инкогнито",
 	"Switch server":                          "Сменить сервер",
 
 	// Playlist CRUD

@@ -646,27 +646,31 @@ func sliderFractionAt(w int, x float32) float32 {
 
 // --- Switch ---
 
+func drawSwitchView(gtx layout.Context, W, H int, on bool, th uiTheme) {
+	r := image.Rect(0, 0, W, H)
+	var track color.NRGBA
+	if on {
+		track = th.accent
+	} else {
+		track = color.NRGBA{R: 0x3A, G: 0x37, B: 0x42, A: 0xE0}
+	}
+	fillRRect(gtx, r, H/2, track)
+	strokeRRect(gtx, image.Rect(0, 0, W-1, H-1), H/2, 1, whiteA(0x28))
+	knobX := 3
+	if on {
+		knobX = W - 21
+	}
+	knob := image.Rect(knobX, 3, knobX+18, 21)
+	fillRRect(gtx, knob, 9, color.NRGBA{R: 0xF7, G: 0xF5, B: 0xFA, A: 0xFF})
+}
+
 func (u *UI) drawSwitch(gtx layout.Context, key string, on bool, th uiTheme, onToggle func(bool)) layout.Dimensions {
 	W, H := 42, 24
 	content := func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}
 	dims, c := u.clickable(gtx, key, content, func(gtx layout.Context, size image.Point, c *clickArea) {
-		r := image.Rect(0, 0, W, H)
-		var track color.NRGBA
-		if on {
-			track = th.accent
-		} else {
-			track = color.NRGBA{R: 0x3A, G: 0x37, B: 0x42, A: 0xE0}
-		}
-		fillRRect(gtx, r, H/2, track)
-		strokeRRect(gtx, image.Rect(0, 0, W-1, H-1), H/2, 1, whiteA(0x28))
-		knobX := 3
-		if on {
-			knobX = W - 21
-		}
-		knob := image.Rect(knobX, 3, knobX+18, 21)
-		fillRRect(gtx, knob, 9, color.NRGBA{R: 0xF7, G: 0xF5, B: 0xFA, A: 0xFF})
+		drawSwitchView(gtx, W, H, on, th)
 	})
 	if c.clicked && onToggle != nil {
 		onToggle(!on)

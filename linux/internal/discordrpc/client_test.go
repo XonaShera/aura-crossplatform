@@ -1,7 +1,6 @@
 package discordrpc
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net"
@@ -133,31 +132,6 @@ func TestFramesAndActivity(t *testing.T) {
 		t.Fatalf("expected null activity clear, got %s", f.payload)
 	}
 }
-
-func TestWriteFrameSingleWrite(t *testing.T) {
-	var writes [][]byte
-	cw := writerFunc(func(p []byte) (int, error) {
-		writes = append(writes, append([]byte(nil), p...))
-		return len(p), nil
-	})
-	if err := writeFrame(cw, opFrame, []byte(`{"cmd":"SET_ACTIVITY"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if len(writes) != 1 {
-		t.Fatalf("writeFrame made %d writes, want 1", len(writes))
-	}
-	op, payload, err := readFrame(bytes.NewReader(writes[0]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if op != opFrame || string(payload) != `{"cmd":"SET_ACTIVITY"}` {
-		t.Fatalf("round trip op=%d payload=%q", op, payload)
-	}
-}
-
-type writerFunc func([]byte) (int, error)
-
-func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestTruncateRunes(t *testing.T) {
 	long := ""

@@ -181,10 +181,11 @@ func (u *UI) drawModalBackdrop(gtx layout.Context, key string, W, H int, onDismi
 
 func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, H int) {
 	u.drawModalBackdrop(gtx, "servermenu:backdrop", W, H, func() { u.serverMenuOpen = false })
+	th := makeTheme(snap)
 	servers := snap.Cfg.Servers
 	rowH := 40
 	sep := 9
-	ph := 12 + len(servers)*rowH + 80
+	ph := 12 + len(servers)*rowH + 80 + sep + 40
 	if len(servers) > 0 {
 		ph += sep
 	}
@@ -215,7 +216,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 				_, c := u.clickable(rg, fmt.Sprintf("servermenu:item:%d:%s", idx, server.ID), func(dg layout.Context) layout.Dimensions {
 					u.drawTextRow(dg, image.Rect(10, 0, pw-110, rowH), appcore.ServerDisplayName(server), textOptions{size: 13, color: colText})
 					if server.ID == snap.Cfg.CurrentServer {
-						u.drawTextRow(dg, image.Rect(pw-104, 0, pw-20, rowH), i18n.T("Active"), textOptions{size: 11, color: makeTheme(snap).accent, bold: true, align: text.End})
+						u.drawTextRow(dg, image.Rect(pw-104, 0, pw-20, rowH), i18n.T("Active"), textOptions{size: 11, color: th.accent, bold: true, align: text.End})
 					} else {
 						u.drawTextRow(dg, image.Rect(pw-150, 0, pw-16, rowH), server.URL, textOptions{size: 11, color: colMuted, align: text.End})
 					}
@@ -269,6 +270,33 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 				u.core.OpenSettings()
 			}
 			return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}
+		})
+		manageY += 40
+		fillRect(g, image.Rect(px+8, manageY+sep/2-1, pw-px-8, manageY+sep/2+1), whiteA(0x18))
+		manageY += sep
+		withRect(g, image.Rect(px, manageY, pw-px, manageY+40), func(rg layout.Context) layout.Dimensions {
+			rowW := pw - 2*px
+			incognito := !snap.Cfg.DiscordEnabled
+			_, c := u.clickable(rg, "servermenu:incognito", func(dg layout.Context) layout.Dimensions {
+				labelColor := colText
+				if incognito {
+					labelColor = th.accent
+				}
+				u.drawTextRow(dg, image.Rect(10, 0, rowW-62, 40), i18n.T("Incognito Mode"), textOptions{size: 13, color: labelColor})
+				withRect(dg, image.Rect(rowW-54, 8, rowW-12, 32), func(sg layout.Context) layout.Dimensions {
+					drawSwitchView(sg, 42, 24, incognito, th)
+					return layout.Dimensions{Size: image.Pt(42, 24)}
+				})
+				return layout.Dimensions{Size: image.Pt(rowW, 40)}
+			}, func(dg layout.Context, sz image.Point, c *clickArea) {
+				if c.hovered {
+					fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
+				}
+			})
+			if c.clicked {
+				u.core.SetDiscordEnabled(!snap.Cfg.DiscordEnabled)
+			}
+			return layout.Dimensions{Size: image.Pt(rowW, 40)}
 		})
 		return layout.Dimensions{Size: rect.Size()}
 	})

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adrbn/aura/linux/internal/config"
 	"github.com/adrbn/aura/linux/internal/discordrpc"
 	"github.com/adrbn/aura/linux/internal/subsonic"
 )
@@ -20,6 +21,33 @@ func (a *App) startDiscord() {
 	c := discordrpc.New(id)
 	c.Start()
 	a.discord = c
+}
+
+// SetDiscordEnabled turns Discord Rich Presence on/off (used by the Incognito
+// Mode toggle in the server picker). The preference is persisted in config.
+func (a *App) SetDiscordEnabled(enabled bool) {
+	_ = a.Cfg.Update(func(cfg *config.Config) { cfg.DiscordEnabled = enabled })
+	var old *discordrpc.Client
+	a.mu.Lock()
+	if !enabled {
+		old = a.discord
+		a.discord = nil
+		a.discordActive = false
+		a.discordSongKey = ""
+		a.discordPlaying = false
+		a.discordDurationMS = 0
+		a.discordLastPosMS = 0
+		a.discordLastSent = time.Time{}
+	} else {
+		if a.discord == nil {
+			a.startDiscord()
+		}
+		a.syncDiscordLocked()
+	}
+	a.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
 }
 
 func truncateDiscordText(s string, limit int) string {

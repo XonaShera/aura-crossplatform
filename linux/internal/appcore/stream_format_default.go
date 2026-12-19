@@ -1,16 +1,20 @@
-//go:build !linux || !aura_static
+//go:build !windows && (!linux || !aura_static)
 
 package appcore
 
-import "runtime"
+import (
+	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/adrbn/aura/linux/internal/subsonic"
+)
 
-// streamFormat selects the stream container requested from the server. The
-// Windows backend decodes MP3 via a pure-Go decoder, so ask the server to
-// transcode to MP3 there. Linux keeps the server default (handled by
-// GStreamer).
-func streamFormat() string {
-	if runtime.GOOS == "windows" {
-		return "mp3"
-	}
+// streamFormatForSong selects the stream container requested from the server.
+// Linux (GStreamer / static pure-Go) keeps the existing server defaults.
+func streamFormatForSong(song subsonic.Song, cfg config.Config) string {
 	return ""
+}
+
+// tryPlayerSeekFirst keeps Linux network seeking on the player/server fallback
+// path it has always used.
+func tryPlayerSeekFirst(song subsonic.Song, cfg config.Config) bool {
+	return true
 }

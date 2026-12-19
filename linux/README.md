@@ -41,9 +41,11 @@ make windows-386       # -> ../win-x86/aura.exe (или make windows-amd64)
 ```
 
 Windows-сборка не требует MinGW/GStreamer: аудиовыход реализован на чистом Go
-(HTTP + MP3-декодер `go-mp3` + `winmm.dll` waveOut), а иконка и DPI-манифест
-встроены в `.syso`-ресурсы `cmd/aura/rsrc_windows_*.syso`. Поток запрашивается
-у сервера с `format=mp3`; локально скачанные файлы тоже воспроизводятся.
+(HTTP + декодеры `go-mp3` и `mewkiz/flac` + `winmm.dll` waveOut), а иконка и
+DPI-манифест встроены в `.syso`-ресурсы `cmd/aura/rsrc_windows_*.syso`.
+В качестве Lossless Windows запрашивает оригинальные FLAC/MP3 (`format=raw`),
+в остальных качествах сервер транскодирует поток в MP3; локально скачанные
+MP3/FLAC тоже воспроизводятся.
 
 ## Что работает
 
@@ -110,9 +112,9 @@ Windows-сборка не требует MinGW/GStreamer: аудиовыход �
   next/prev, seek, position, громкость, shuffle/loop и `mpris:artUrl` с
   кэшированной обложкой.
 - Windows-сборка: `%AppData%`/`%LocalAppData%`-пути, чисто-Go аудиоплеер
-  (MP3 + waveOut, громкость/fade/crossfade, локальные файлы и seek), иконка и
-  DPI-манифест в PE-ресурсах, лог ошибок в `%LocalAppData%\aura\aura.log`,
-  определение русской локали Windows.
+  (MP3 + потоковый/локальный FLAC + waveOut, громкость/fade/crossfade,
+  локальные файлы и seek), иконка и DPI-манифест в PE-ресурсах, лог ошибок в
+  `%LocalAppData%\aura\aura.log`, определение русской локали Windows.
 - Русский и английский интерфейс с автоопределением по locale или полем
   `language` в `config.json` (`en`/`ru`).
 
@@ -132,8 +134,8 @@ Windows-сборка не требует MinGW/GStreamer: аудиовыход �
 - Нет локального SQLite/FTS-индекса и офлайн-библиотеки (поиск идёт через
   `search3`, но скачанные треки уже играют локально), нет эквалайзера,
   gapless и менеджера загрузок всей библиотеки/очередей групп.
-- Windows-сборка декодирует MP3-транскод (lossless на Windows не
-  воспроизводится напрямую) и пока не имеет системной медиаинтеграции (SMTC) и
-  полноценного installer'а.
+- Windows-сборка декодирует MP3 и FLAC (lossless-форматы кроме FLAC, например
+  ALAC/WAV, идут через MP3-транскод), пока не имеет системной медиаинтеграции
+  (SMTC) и полноценного installer'а.
 - Платформенные интеграции Apple (CarPlay, Apple Watch, Siri, SharePlay,
   MultipeerConnectivity) не переносятся.

@@ -160,6 +160,7 @@ type UI struct {
 
 	// download confirmations
 	downloadsConfirmDeleteAll bool
+	downloadsConfirmDeadline  time.Time
 	downloadConfirmFileID     string
 }
 

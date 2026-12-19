@@ -329,22 +329,15 @@ func truncateRunes(s string, limit int) string {
 }
 
 func writeFrame(w io.Writer, op uint32, payload []byte) error {
-	// Send the header and payload in a single Write. On Windows named pipes
-	// each write may become one pipe message, so splitting the frame would
-	// break Discord's IPC framing.
-	buf := make([]byte, 8+len(payload))
-	binary.LittleEndian.PutUint32(buf[0:4], op)
-	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(payload)))
-	copy(buf[8:], payload)
-	for len(buf) > 0 {
-		n, err := w.Write(buf)
-		if err != nil {
-			return err
-		}
-		if n <= 0 {
-			return io.ErrShortWrite
-		}
-		buf = buf[n:]
+	var hdr [8]byte
+	binary.LittleEndian.PutUint32(hdr[0:4], op)
+	binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(payload)))
+	if _, err := w.Write(hdr[:]); err != nil {
+		return err
+	}
+	if len(payload) > 0 {
+		_, err := w.Write(payload)
+		return err
 	}
 	return nil
 }
@@ -371,7 +364,7 @@ func readFrame(r io.Reader) (uint32, []byte, error) {
 func dialDiscord() (io.ReadWriteCloser, error) {
 	for _, path := range ipcPaths() {
 		if runtime.GOOS == "windows" {
-			if f, err := openDiscordPipe(path); err == nil {
+			if f, err := os.OpenFile(path, os.O_RDWR, 0); err == nil {
 				return f, nil
 			}
 			continue

@@ -48,7 +48,12 @@ func (a *App) songStreamLocked(song subsonic.Song, timeOffset int) (string, map[
 	if a.client == nil {
 		return "", nil, errNotConnected
 	}
-	rawURL, err := a.client.StreamURLAt(song.ID, cfg.MaxBitRate, streamFormat(), timeOffset)
+	format := streamFormatForSong(song, cfg)
+	maxBitRate := cfg.MaxBitRate
+	if format == "raw" {
+		maxBitRate = 0
+	}
+	rawURL, err := a.client.StreamURLAt(song.ID, maxBitRate, format, timeOffset)
 	if err != nil {
 		return "", nil, err
 	}
@@ -556,6 +561,26 @@ func (a *App) SeekSeconds(seconds float64) {
 	a.mu.Unlock()
 }
 
+func isMP3Song(song subsonic.Song) bool {
+	if strings.EqualFold(strings.TrimSpace(song.Suffix), "mp3") {
+		return true
+	}
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(song.Path)), ".mp3") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(song.ContentType), "mpeg")
+}
+
+func isFLACSong(song subsonic.Song) bool {
+	if strings.EqualFold(strings.TrimSpace(song.Suffix), "flac") {
+		return true
+	}
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(song.Path)), ".flac") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(song.ContentType), "flac")
+}
+
 func (a *App) seekSecondsLocked(seconds float64) {
 	if seconds < 0 {
 		seconds = 0
@@ -574,9 +599,11 @@ func (a *App) seekSecondsLocked(seconds float64) {
 		}
 		return
 	}
-	if a.streamBaseMS == 0 && a.player.Seek(seconds) {
-		a.syncMPRISLocked()
-		return
+	if a.streamBaseMS == 0 {
+		if tryPlayerSeekFirst(*a.currentSong, a.Cfg.Snapshot()) && a.player.Seek(seconds) {
+			a.syncMPRISLocked()
+			return
+		}
 	}
 	rawURL, headers, err := a.songStreamLocked(*a.currentSong, int(seconds))
 	if err != nil {
