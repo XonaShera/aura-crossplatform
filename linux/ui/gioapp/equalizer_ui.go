@@ -7,8 +7,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/ui/i18n"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"

@@ -1,7 +1,7 @@
 package appcore
 
 import (
-	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
 )
 
 func (a *App) applyEQLocked() {

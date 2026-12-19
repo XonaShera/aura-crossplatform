@@ -1,4 +1,4 @@
-module github.com/adrbn/aura/linux
+module github.com/noanGit/aura-crossplatform/linux
 
 go 1.27.5
 

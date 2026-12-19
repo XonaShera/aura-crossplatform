@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
 )
 
 func directorySize(root string) int64 {

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/updater"
+	"github.com/noanGit/aura-crossplatform/linux/internal/updater"
 )
 
 func TestUpdateEventFlow(t *testing.T) {

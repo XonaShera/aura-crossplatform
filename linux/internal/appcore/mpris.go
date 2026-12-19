@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/desktop"
-	"github.com/adrbn/aura/linux/internal/playback"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/desktop"
+	"github.com/noanGit/aura-crossplatform/linux/internal/playback"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func (a *App) startMPRIS() {

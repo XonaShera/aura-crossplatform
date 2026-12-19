@@ -5,7 +5,7 @@ package gioapp
 import (
 	"unsafe"
 
-	"github.com/adrbn/aura/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
 
 	"gioui.org/app"
 	"gioui.org/io/event"

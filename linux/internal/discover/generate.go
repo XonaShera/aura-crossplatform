@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 // Generator is a stateless mix generator. It exists for callers that prefer a

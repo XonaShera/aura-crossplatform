@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)

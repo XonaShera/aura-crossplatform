@@ -7,16 +7,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/audio"
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/desktop"
-	"github.com/adrbn/aura/linux/internal/discordrpc"
-	"github.com/adrbn/aura/linux/internal/discover"
-	"github.com/adrbn/aura/linux/internal/downloads"
-	"github.com/adrbn/aura/linux/internal/history"
-	"github.com/adrbn/aura/linux/internal/playback"
-	"github.com/adrbn/aura/linux/internal/secrets"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/audio"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/desktop"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discordrpc"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discover"
+	"github.com/noanGit/aura-crossplatform/linux/internal/downloads"
+	"github.com/noanGit/aura-crossplatform/linux/internal/history"
+	"github.com/noanGit/aura-crossplatform/linux/internal/playback"
+	"github.com/noanGit/aura-crossplatform/linux/internal/secrets"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 const (

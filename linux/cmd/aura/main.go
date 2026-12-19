@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/adrbn/aura/linux/ui/gioapp"
+	"github.com/noanGit/aura-crossplatform/linux/ui/gioapp"
 )
 
 func main() {

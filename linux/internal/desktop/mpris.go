@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
 	"github.com/godbus/dbus/v5"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 const (

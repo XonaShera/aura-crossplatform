@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/discover"
-	"github.com/adrbn/aura/linux/internal/secrets"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discover"
+	"github.com/noanGit/aura-crossplatform/linux/internal/secrets"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func TestSettingsPersistAndNormalize(t *testing.T) {

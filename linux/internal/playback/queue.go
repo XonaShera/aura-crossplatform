@@ -3,7 +3,7 @@ package playback
 import (
 	"math/rand"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 type RepeatMode int

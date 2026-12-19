@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/playback"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/playback"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func TestParseLRCLines(t *testing.T) {

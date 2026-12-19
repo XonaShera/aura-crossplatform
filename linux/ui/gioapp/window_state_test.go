@@ -4,7 +4,7 @@ import (
 	"image"
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
 
 	"gioui.org/app"
 	"gioui.org/unit"

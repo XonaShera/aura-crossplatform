@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/discover"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discover"
 )
 
 func (a *App) mixesSeedLocked() string {

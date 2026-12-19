@@ -3,7 +3,7 @@ package appcore
 import (
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func TestMadeForYouGeneratesMixesFromLibrary(t *testing.T) {

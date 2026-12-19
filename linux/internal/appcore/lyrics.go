@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 type lrclibItem struct {
@@ -167,7 +167,7 @@ func lrclibGET(ctx context.Context, rawURL string) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("User-Agent", "Aura Linux/0.1 (https://github.com/adrbn/aura)")
+	req.Header.Set("User-Agent", "Aura Linux/0.1 (https://github.com/noanGit/aura-crossplatform)")
 	req.Header.Set("Accept", "application/json")
 	resp, err := lrclibHTTP.Do(req)
 	if err != nil {

@@ -3,8 +3,8 @@ package appcore
 import (
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/history"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/history"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 // WrappedState is the listening report currently shown on the Wrapped page.

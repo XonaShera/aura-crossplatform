@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/appcore"
-	"github.com/adrbn/aura/linux/internal/downloads"
-	"github.com/adrbn/aura/linux/internal/subsonic"
-	"github.com/adrbn/aura/linux/ui/i18n"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/downloads"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
 	"gioui.org/layout"
 	"gioui.org/unit"

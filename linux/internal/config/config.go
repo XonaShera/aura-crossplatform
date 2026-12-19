@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 type Paths struct {

@@ -5,8 +5,8 @@ package appcore
 import (
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func linuxStaticLosslessQuality(cfg config.Config) bool {

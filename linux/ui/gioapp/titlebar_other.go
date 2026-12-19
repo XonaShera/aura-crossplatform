@@ -3,7 +3,7 @@
 package gioapp
 
 import (
-	"github.com/adrbn/aura/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
 
 	"gioui.org/io/event"
 )

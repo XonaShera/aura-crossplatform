@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func fallbackGenres(songs []subsonic.Song) []subsonic.GenreEntry {

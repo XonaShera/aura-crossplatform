@@ -6,9 +6,9 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/appcore"
-	"github.com/adrbn/aura/linux/internal/discover"
-	"github.com/adrbn/aura/linux/ui/i18n"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discover"
+	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
 	"gioui.org/layout"
 	"gioui.org/op"

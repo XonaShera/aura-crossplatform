@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/history"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/history"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func TestWrappedRouteAndHistoryRecording(t *testing.T) {

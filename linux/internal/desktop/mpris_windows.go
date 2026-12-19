@@ -5,7 +5,7 @@ package desktop
 import (
 	"errors"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 type Controls struct {

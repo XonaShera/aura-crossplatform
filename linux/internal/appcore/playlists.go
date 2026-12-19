@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 // --- Playlist pure state helpers ---

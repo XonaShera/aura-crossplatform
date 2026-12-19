@@ -5,7 +5,7 @@ package desktop
 import (
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func TestPlaybackStatus(t *testing.T) {

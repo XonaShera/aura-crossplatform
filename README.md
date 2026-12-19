@@ -1,10 +1,26 @@
+<div align="center">
+
+# ⚠️ ВАЖНО / DISCLAIMER
+
+## Это НЕ официальный клиент Aura
+
+**Этот репозиторий — неофициальная переписанная на Go + Gio версия музыкального клиента Aura для Linux и Windows.**
+
+**Оригинальный Aura — нативный Apple/Swift-клиент для iOS и macOS. Официальный репозиторий: [github.com/adrbn/aura](https://github.com/adrbn/aura)**
+
+**Проект не связан с автором официального Aura. Все права на оригинальное название, дизайн и идеи принадлежат их автору.**
+
+</div>
+
+---
+
 # Aura Crossplatform
 
 Кроссплатформенная версия музыкального клиента Aura для Navidrome/Subsonic на Go + Gio (Linux и Windows).
 
 ## Структура
 
-- `linux/` — Go-модуль `github.com/adrbn/aura/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальным патчем для Windows.
+- `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальным патчем для Windows.
 - `win-x86/aura.exe` — готовая Windows x86 GUI-сборка (без cgo).
 - `aura_done_list.md` — история переноса, список сделанного и известные ограничения.
 - Подробности по архитектуре и функциям — в `linux/README.md`.

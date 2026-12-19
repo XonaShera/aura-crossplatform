@@ -4,8 +4,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/secrets"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/secrets"
 )
 
 func normalizeStreamQuality(quality string) (string, int) {

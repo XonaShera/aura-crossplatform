@@ -3,7 +3,7 @@ package discover
 import (
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 // genreEnergy is ported from the Swift MixGenerator.Energy heuristic: Subsonic

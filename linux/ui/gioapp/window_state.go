@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/appcore"
-	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
 
 	"gioui.org/app"
 	"gioui.org/unit"

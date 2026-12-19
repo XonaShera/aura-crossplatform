@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/appcore"
-	"github.com/adrbn/aura/linux/ui/assets"
+	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/ui/assets"
 
 	"gioui.org/f32"
 	"gioui.org/font"

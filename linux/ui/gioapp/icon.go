@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"image"
 
-	"github.com/adrbn/aura/linux/ui/assets"
+	"github.com/noanGit/aura-crossplatform/linux/ui/assets"
 )
 
 func loadWindowIcons() []image.Image {

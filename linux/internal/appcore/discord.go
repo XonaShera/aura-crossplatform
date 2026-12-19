@@ -4,9 +4,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adrbn/aura/linux/internal/config"
-	"github.com/adrbn/aura/linux/internal/discordrpc"
-	"github.com/adrbn/aura/linux/internal/subsonic"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/discordrpc"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 func (a *App) startDiscord() {

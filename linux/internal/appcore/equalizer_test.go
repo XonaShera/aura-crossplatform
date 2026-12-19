@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/adrbn/aura/linux/internal/config"
+	"github.com/noanGit/aura-crossplatform/linux/internal/config"
 )
 
 func TestEqualizerPresetsAndCustomBands(t *testing.T) {

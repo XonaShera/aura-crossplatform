@@ -5,8 +5,8 @@ package desktop
 import (
 	"strings"
 
-	"github.com/adrbn/aura/linux/internal/subsonic"
 	"github.com/godbus/dbus/v5"
+	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
 type rootObject struct {
