@@ -161,6 +161,7 @@ type UI struct {
 }
 
 func Run() (code int) {
+	setProcessName("aura")
 	defer func() {
 		if r := recover(); r != nil {
 			reportFatal(fmt.Errorf("unexpected panic: %v", r), debug.Stack())
@@ -181,6 +182,7 @@ func Run() (code int) {
 		appID = "dev.adrbn.Aura.Windows"
 	}
 	app.ID = appID
+	app.Icon = loadWindowIcons()
 	ui.window = new(app.Window)
 	ui.window.Option(
 		app.Title("Aura"),

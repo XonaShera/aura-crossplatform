@@ -3,6 +3,7 @@
 package audio
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,8 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/hajimehoshi/go-mp3"
 )
 
 // EventType mirrors the Linux player API.
@@ -468,19 +467,26 @@ func (s *session) run() {
 	defer body.Close()
 
 	sn := newSniffReader(body, 64*1024)
-	dec, err := mp3.NewDecoder(sn)
+	var head [4]byte
+	nh, headErr := io.ReadFull(sn, head[:])
+	if headErr != nil && headErr != io.EOF && headErr != io.ErrUnexpectedEOF {
+		s.reportError(fmt.Errorf("audio: read stream: %w", headErr))
+		return
+	}
+	reader := io.MultiReader(bytes.NewReader(head[:nh]), sn)
+	dec, dur, err := openPCMStream(reader, sn, contentLength, head[:nh])
 	if err != nil {
 		s.reportError(fmt.Errorf("audio: decode failed: %w", err))
 		return
 	}
 	rate := dec.SampleRate()
 	if rate <= 0 {
-		s.reportError(errors.New("audio: invalid MP3 sample rate"))
+		s.reportError(errors.New("audio: invalid sample rate"))
 		return
 	}
 	s.sampleRate.Store(int64(rate))
-	if d := estimateMP3DurationMS(sn.Bytes(), contentLength); d > 0 {
-		s.durationMS.Store(d)
+	if dur > 0 {
+		s.durationMS.Store(dur)
 	}
 	sn.Release()
 
@@ -514,7 +520,7 @@ func (s *session) run() {
 
 // runFake decodes the whole stream without opening an audio device, mirroring
 // GStreamer's fakesink behaviour for tests.
-func (s *session) runFake(dec *mp3.Decoder, rate int) {
+func (s *session) runFake(dec pcmStream, rate int) {
 	buf := make([]byte, 16*1024)
 	samples := s.baseSamples
 	for {
@@ -554,7 +560,7 @@ func (s *session) runFake(dec *mp3.Decoder, rate int) {
 	}
 }
 
-func (s *session) runReal(dec *mp3.Decoder, rate int) {
+func (s *session) runReal(dec pcmStream, rate int) {
 	dev := newWaveOutDevice(rate, realBufferCount, realBufferSize)
 	if err := dev.open(); err != nil {
 		s.reportError(err)

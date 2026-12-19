@@ -1,7 +1,10 @@
-.PHONY: build test vet fmt run windows windows-386 windows-amd64
+.PHONY: build static test vet fmt run install desktop-install windows windows-386 windows-amd64
 
 build:
 	go build -o bin/aura ./cmd/aura
+
+static:
+	./scripts/build-static.sh bin/aura
 
 test:
 	go test ./...
@@ -14,6 +17,31 @@ fmt:
 
 run: build
 	./bin/aura
+
+PREFIX ?= $(HOME)/.local
+
+install: build
+	install -Dm755 bin/aura "$(DESTDIR)$(PREFIX)/bin/aura"
+	install -Dm644 packaging/dev.adrbn.Aura.Linux.desktop \
+		"$(DESTDIR)$(PREFIX)/share/applications/dev.adrbn.Aura.Linux.desktop"
+	for s in 16 32 48 64 128 256 512 1024; do \
+		install -Dm644 "packaging/icons/aura_$$s.png" \
+			"$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/aura.png"; \
+	done
+
+# Install a user-level .desktop entry pointing at this checkout's bin/aura.
+desktop-install:
+	mkdir -p "$(HOME)/.local/share/applications"
+	sed 's|^Exec=.*|Exec=$(CURDIR)/bin/aura %u|' packaging/dev.adrbn.Aura.Linux.desktop \
+		> "$(HOME)/.local/share/applications/dev.adrbn.Aura.Linux.desktop"
+	chmod 644 "$(HOME)/.local/share/applications/dev.adrbn.Aura.Linux.desktop"
+	for s in 16 32 48 64 128 256 512 1024; do \
+		install -Dm644 "packaging/icons/aura_$$s.png" \
+			"$(HOME)/.local/share/icons/hicolor/$${s}x$${s}/apps/aura.png"; \
+	done
+	-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(HOME)/.local/share/applications" >/dev/null
+	-command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$(HOME)/.local/share/icons/hicolor" >/dev/null 2>&1
+	-command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1
 
 # Cross-compile the pure-Go Windows build (no cgo). Resource files in
 # cmd/aura/rsrc_windows_*.syso embed the icon and DPI-aware manifest.

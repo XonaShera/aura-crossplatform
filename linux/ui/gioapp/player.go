@@ -140,7 +140,12 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 							tint = th.accent
 						}
 						_, hc := u.clickable(hg, "bar:fav", func(fg layout.Context) layout.Dimensions {
-							u.drawIconTintCentered(fg, image.Rect(0, 0, heartSize, heartSize), "heart", 16, tint)
+							if starred {
+								hr := image.Rect((heartSize-16)/2, (heartSize-16)/2, (heartSize+16)/2, (heartSize+16)/2)
+								drawHeartFilled(fg, hr, tint)
+							} else {
+								u.drawIconTintCentered(fg, image.Rect(0, 0, heartSize, heartSize), "heart", 16, tint)
+							}
 							return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
 						}, func(fg layout.Context, sz image.Point, c *clickArea) {
 							if c.hovered {

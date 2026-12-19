@@ -885,6 +885,29 @@ func drawStar(gtx layout.Context, center image.Point, radius int, c color.NRGBA)
 	paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
 }
 
+// drawHeartFilled draws a solid heart for liked tracks.
+func drawHeartFilled(gtx layout.Context, r image.Rectangle, c color.NRGBA) {
+	if r.Dx() <= 0 || r.Dy() <= 0 {
+		return
+	}
+	x := float32(r.Min.X)
+	y := float32(r.Min.Y)
+	w := float32(r.Dx())
+	h := float32(r.Dy())
+	pt := func(nx, ny float32) f32.Point {
+		return f32.Pt(x+nx*w, y+ny*h)
+	}
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(pt(0.5, 0.93))
+	p.CubeTo(pt(0.12, 0.69), pt(0.02, 0.39), pt(0.18, 0.18))
+	p.CubeTo(pt(0.30, 0.04), pt(0.46, 0.08), pt(0.5, 0.24))
+	p.CubeTo(pt(0.54, 0.08), pt(0.70, 0.04), pt(0.82, 0.18))
+	p.CubeTo(pt(0.98, 0.39), pt(0.88, 0.69), pt(0.5, 0.93))
+	p.Close()
+	paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
+}
+
 func drawChevronDown(gtx layout.Context, r image.Rectangle, c color.NRGBA) {
 	cx := (r.Min.X + r.Max.X) / 2
 	cy := (r.Min.Y + r.Max.Y) / 2

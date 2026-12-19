@@ -296,7 +296,16 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 		menuItem{label: i18n.T("Set rating"), header: true},
 		menuItem{rating: true},
 		menuItem{label: i18n.T("Actions"), header: true},
-		menuItem{label: i18n.T("Download"), action: closeAnd(func() { u.core.DownloadSong(song) })},
+	)
+	if job, ok := downloadJobForSong(snap, song.ID); ok {
+		items = append(items,
+			menuItem{label: i18n.T("Remove Download"), action: closeAnd(func() { u.core.DownloadRemove(job.ID, false) })},
+			menuItem{label: i18n.T("Delete file"), action: closeAnd(func() { u.core.DownloadRemove(job.ID, true) })},
+		)
+	} else {
+		items = append(items, menuItem{label: i18n.T("Download"), action: closeAnd(func() { u.core.DownloadSong(song) })})
+	}
+	items = append(items,
 		menuItem{label: i18n.T("Share item"), action: closeAnd(func() { u.core.SetNote("Sharing is not available yet.") })},
 		menuItem{label: i18n.T("Go to"), header: true},
 		menuItem{label: i18n.T("Go to Album"), action: closeAnd(func() { u.core.GoToAlbum(song) })},

@@ -324,6 +324,13 @@ func (u *UI) homeShelfHeader(title, key string, th uiTheme, onRefresh func(), to
 	return u.shelfHeaderWidget(title, key, th, onRefresh, page, totalPages, onPrev, onNext)
 }
 
+func songStarred(song subsonic.Song, snap appcore.Snapshot) bool {
+	if v, ok := snap.FavOverrides[song.ID]; ok {
+		return v && song.ID != ""
+	}
+	return song.Starred != "" && song.ID != ""
+}
+
 func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size int, th uiTheme, snap appcore.Snapshot) layout.Dimensions {
 	W := gtx.Constraints.Max.X
 	H := gtx.Constraints.Max.Y
@@ -334,13 +341,7 @@ func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size 
 		H = size + 10
 	}
 	inbox := image.Pt(W, H)
-	starred := false
-	if v, ok := snap.FavOverrides[song.ID]; ok {
-		starred = v
-	} else {
-		starred = song.Starred != ""
-	}
-	starred = starred && song.ID != ""
+	starred := songStarred(song, snap)
 	_, c := u.clickable(gtx, key, func(g layout.Context) layout.Dimensions {
 		tint := colTextDim
 		if starred {
@@ -349,7 +350,12 @@ func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size 
 		if song.ID == "" {
 			tint.A = 0x55
 		}
-		u.drawIconTintCentered(g, image.Rectangle{Max: inbox}, "heart", size, tint)
+		if starred {
+			hr := image.Rect((inbox.X-size)/2, (inbox.Y-size)/2, (inbox.X+size)/2, (inbox.Y+size)/2)
+			drawHeartFilled(g, hr, tint)
+		} else {
+			u.drawIconTintCentered(g, image.Rectangle{Max: inbox}, "heart", size, tint)
+		}
 		return layout.Dimensions{Size: inbox}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
 		if c.hovered {
@@ -421,11 +427,13 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 	W := rg.Constraints.Max.X
 	H := rg.Constraints.Max.Y
 	current := snap.CurrentSong != nil && snap.CurrentSong.ID == song.ID
+	downloaded := song.ID != "" && snap.DownloadedSongIDs[song.ID]
 	artistX, ratingX, timeX := trackColumns(rg, W)
 	rating := song.UserRating
 	if v, ok := snap.Ratings[song.ID]; ok {
 		rating = v
 	}
+	nestedClick := false
 	_, c := u.clickable(rg, key, func(g layout.Context) layout.Dimensions {
 		hovered := u.clickState(key).hovered
 
@@ -435,6 +443,9 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 			u.favButton(hg, "fav:"+key, song, 14, th, snap)
 			return layout.Dimensions{Size: image.Pt(heartBox, heartBox)}
 		})
+		if u.clickState("fav:" + key).clicked {
+			nestedClick = true
+		}
 		numRect := image.Rect(g.Dp(unit.Dp(24)), 0, g.Dp(unit.Dp(54)), H)
 		if showCover {
 			coverSize := g.Dp(unit.Dp(27))
@@ -492,6 +503,7 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 						return layout.Dimensions{Size: image.Pt(aw, ah)}
 					}, nil)
 					if ac.clicked {
+						nestedClick = true
 						u.core.OpenArtist(subsonic.Artist{ID: song.ArtistID, Name: song.Artist})
 					}
 					return layout.Dimensions{Size: image.Pt(aw, ah)}
@@ -518,6 +530,7 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 					return layout.Dimensions{Size: image.Pt(rw, rh)}
 				}, nil)
 				if rc.clicked {
+					nestedClick = true
 					idx := int(rc.clickPos.X)/maxInt(1, starStep) + 1
 					if idx < 1 {
 						idx = 1
@@ -535,6 +548,12 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 			})
 		}
 
+		// downloaded marker at the start of the duration column (never over rating stars)
+		if downloaded {
+			badge := image.Rect(timeX, 0, timeX+g.Dp(unit.Dp(16)), H)
+			u.drawIconTintCentered(g, badge, "download", 13, th.accent)
+		}
+
 		// duration
 		u.drawTextRow(g, image.Rect(timeX, 0, W, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
 		return layout.Dimensions{Size: image.Pt(W, H)}
@@ -547,7 +566,7 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 	if c.rightClicked {
 		u.openTrackMenu(song)
 	}
-	if c.clicked && onActivate != nil {
+	if c.clicked && !nestedClick && onActivate != nil {
 		onActivate()
 	}
 }

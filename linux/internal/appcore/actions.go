@@ -16,17 +16,6 @@ import (
 	"github.com/adrbn/aura/linux/internal/subsonic"
 )
 
-// streamFormat selects the stream container requested from the server. The
-// Windows backend decodes MP3 via a pure-Go decoder, so ask the server to
-// transcode to MP3 there. Linux keeps the server default (handled by
-// GStreamer).
-func streamFormat() string {
-	if runtime.GOOS == "windows" {
-		return "mp3"
-	}
-	return ""
-}
-
 func localFileURL(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs

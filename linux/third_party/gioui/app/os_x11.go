@@ -935,6 +935,7 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 
 	// extensions
 	C.XSetWMProtocols(dpy, win, &w.atoms.evDelWindow, 1)
+	w.setWindowIcon(dpy, win)
 
 	// IBus IME
 	if strings.Contains(os.Getenv("XMODIFIERS"), "@im=ibus") {
@@ -946,6 +947,39 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 	w.Configure(options)
 	w.ProcessEvent(X11ViewEvent{Display: unsafe.Pointer(dpy), Window: uintptr(win)})
 	return nil
+}
+
+func (w *x11Window) setWindowIcon(dpy *C.Display, win C.Window) {
+	if len(Icon) == 0 {
+		return
+	}
+	atom := w.atom("_NET_WM_ICON", false)
+	var data []C.ulong
+	for _, img := range Icon {
+		b := img.Bounds()
+		iw, ih := b.Dx(), b.Dy()
+		if iw <= 0 || ih <= 0 {
+			continue
+		}
+		data = append(data, C.ulong(iw), C.ulong(ih))
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, a := img.At(x, y).RGBA()
+				var r8, g8, b8 uint32
+				if a > 0 {
+					r8 = (r * 0xffff / a) >> 8
+					g8 = (g * 0xffff / a) >> 8
+					b8 = (bl * 0xffff / a) >> 8
+				}
+				a8 := a >> 8
+				data = append(data, C.ulong((a8<<24)|(r8<<16)|(g8<<8)|b8))
+			}
+		}
+	}
+	if len(data) == 0 {
+		return
+	}
+	C.XChangeProperty(dpy, win, atom, C.XA_CARDINAL, 32, C.PropModeReplace, (*C.uchar)(unsafe.Pointer(&data[0])), C.int(len(data)))
 }
 
 // detectUIScale reports the system UI scale, or 1.0 if it fails.

@@ -40,6 +40,11 @@ var extraArgs string
 // is not supported. The default value of ID is filepath.Base(os.Args[0]).
 var ID = ""
 
+// Icon is an optional list of application icons exposed to window systems
+// that support per-window icons (currently X11 _NET_WM_ICON). On Wayland and
+// Windows the icon comes from the desktop entry / executable resources.
+var Icon []image.Image
+
 // A FrameEvent requests a new frame in the form of a list of
 // operations that describes the window content.
 type FrameEvent struct {

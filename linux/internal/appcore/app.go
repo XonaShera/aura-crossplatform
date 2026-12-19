@@ -136,6 +136,7 @@ type Snapshot struct {
 	LyricsActiveIndex         int
 	Downloads                 []downloads.Job
 	DownloadStats             downloads.Stats
+	DownloadedSongIDs         map[string]bool
 	Wrapped                   WrappedState
 	Mixes                     []discover.Mix
 	MixesReady                bool
@@ -461,9 +462,21 @@ func (a *App) Snapshot() Snapshot {
 	lyricsState.Active = a.lyricsActiveIdx
 	var downloadJobs []downloads.Job
 	var downloadStats downloads.Stats
+	downloadedSongIDs := map[string]bool{}
 	if a.downloads != nil {
 		downloadJobs = a.downloads.Jobs()
 		downloadStats = a.downloads.Stats()
+	}
+	for _, job := range downloadJobs {
+		if job.Status == downloads.StatusCompleted {
+			id := job.SongID
+			if id == "" {
+				id = job.ID
+			}
+			if id != "" {
+				downloadedSongIDs[id] = true
+			}
+		}
 	}
 	wrappedState := a.wrappedSnapshotLocked()
 	if a.route.Name == "made" && a.songsLoaded && !a.mixesReady {
@@ -522,6 +535,7 @@ func (a *App) Snapshot() Snapshot {
 		LyricsActiveIndex:      a.lyricsActiveIdx,
 		Downloads:              downloadJobs,
 		DownloadStats:          downloadStats,
+		DownloadedSongIDs:      downloadedSongIDs,
 		Wrapped:                wrappedState,
 		Mixes:                  a.mixes,
 		MixesReady:             a.mixesReady,

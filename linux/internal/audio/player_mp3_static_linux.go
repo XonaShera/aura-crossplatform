@@ -1,0 +1,699 @@
+//go:build linux && aura_static
+
+package audio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// EventType mirrors the Linux player API.
+type EventType int
+
+const (
+	EventNone EventType = iota
+	EventEOS
+	EventError
+	EventBuffering
+)
+
+type Event struct {
+	Type      EventType
+	Message   string
+	Buffering int
+}
+
+const (
+	realBufferCount = 8
+	realBufferSize  = 4096 // bytes = 1024 frames (~23 ms at 44.1 kHz)
+	pollInterval    = 5 * time.Millisecond
+)
+
+// pcmDevice is the platform audio sink used by the pure-Go MP3 player.
+var errDeviceClosed = errors.New("audio: device is closed")
+
+type pcmDevice interface {
+	buffer(i int) []byte
+	prepareWrite(i, n int) error
+	isDone(i int) bool
+	finish()
+	positionBytes() (int64, error)
+	pause()
+	restart()
+	shutdown()
+}
+
+// Player streams HTTP audio, decodes MP3 with go-mp3 and plays 16-bit stereo
+// PCM through the platform sink (waveOut on Windows, ALSA on Linux). It is
+// pure Go on both platforms apart from the small ALSA C shim on Linux.
+type Player struct {
+	mu    sync.Mutex
+	seq   uint64
+	sess  *session
+	state int
+	fake  bool
+
+	event    Event
+	hasEvent bool
+
+	gainBits atomic.Uint64
+}
+
+func New() *Player {
+	p := &Player{state: 1}
+	p.gainBits.Store(math.Float64bits(1))
+	return p
+}
+
+func clampGain(volume float64) float64 {
+	if math.IsNaN(volume) || volume <= 0 {
+		return 0
+	}
+	if volume >= 1 {
+		return 1
+	}
+	return volume
+}
+
+func (p *Player) SetFakeAudio(fake bool) {
+	p.mu.Lock()
+	p.fake = fake
+	p.mu.Unlock()
+}
+
+// SetVolume updates the software PCM gain without taking the player mutex, so
+// it is safe to call from high-frequency fade/crossfade loops.
+func (p *Player) SetVolume(volume float64) {
+	p.gainBits.Store(math.Float64bits(clampGain(volume)))
+}
+
+func (p *Player) gain() float64 {
+	return math.Float64frombits(p.gainBits.Load())
+}
+
+func isFileURI(uri string) bool {
+	u, err := url.Parse(uri)
+	return err == nil && strings.EqualFold(u.Scheme, "file")
+}
+
+func (p *Player) Play(uri string, headers map[string]string) error {
+	return p.start(uri, headers, 0, false)
+}
+
+func (p *Player) start(uri string, headers map[string]string, startSamples int64, paused bool) error {
+	hdr := sanitizeHeaders(headers)
+	if startSamples < 0 {
+		startSamples = 0
+	}
+
+	p.mu.Lock()
+	old := p.sess
+	p.sess = nil
+	if old != nil {
+		old.cancel()
+	}
+	p.seq++
+	id := p.seq
+	p.state = 1
+	p.hasEvent = false
+	p.event = Event{}
+	fake := p.fake
+	p.mu.Unlock()
+
+	if old != nil {
+		<-old.done
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &session{
+		id:           id,
+		uri:          uri,
+		headers:      hdr,
+		fake:         fake,
+		player:       p,
+		ctx:          ctx,
+		cancel:       cancel,
+		done:         make(chan struct{}),
+		wake:         make(chan struct{}),
+		startSamples: startSamples,
+		local:        isFileURI(uri),
+		paused:       paused,
+	}
+
+	p.mu.Lock()
+	if p.seq != id {
+		p.mu.Unlock()
+		cancel()
+		return nil
+	}
+	p.sess = s
+	if paused {
+		p.state = 3
+	} else {
+		p.state = 4
+	}
+	p.mu.Unlock()
+	go s.run()
+	return nil
+}
+
+func (p *Player) Pause() {
+	var s *session
+	p.mu.Lock()
+	if p.sess != nil && p.state == 4 {
+		p.state = 3
+		s = p.sess
+	}
+	p.mu.Unlock()
+	if s != nil {
+		s.setPaused(true)
+	}
+}
+
+func (p *Player) Resume() {
+	var s *session
+	p.mu.Lock()
+	if p.sess != nil && p.state == 3 {
+		p.state = 4
+		s = p.sess
+	}
+	p.mu.Unlock()
+	if s != nil {
+		s.setPaused(false)
+	}
+}
+
+func (p *Player) stopAndWait() {
+	p.mu.Lock()
+	s := p.sess
+	p.sess = nil
+	p.state = 1
+	p.seq++
+	p.hasEvent = false
+	p.event = Event{}
+	if s != nil {
+		s.cancel()
+	}
+	p.mu.Unlock()
+	if s != nil {
+		<-s.done
+	}
+}
+
+func (p *Player) Stop() {
+	p.stopAndWait()
+}
+
+func (p *Player) Close() {
+	p.stopAndWait()
+}
+
+// Seek is supported for local file:// sources by restarting the decoder from
+// the target position. Network streams return false so callers use the
+// server-side timeOffset fallback.
+func (p *Player) Seek(seconds float64) bool {
+	if seconds < 0 {
+		seconds = 0
+	}
+	p.mu.Lock()
+	s := p.sess
+	if s == nil || !s.local {
+		p.mu.Unlock()
+		return false
+	}
+	rate := s.sampleRate.Load()
+	if rate <= 0 {
+		p.mu.Unlock()
+		return false
+	}
+	paused := p.state == 3
+	uri, headers := s.uri, s.headers
+	p.mu.Unlock()
+	target := int64(seconds * float64(rate))
+	if target < 0 {
+		target = 0
+	}
+	return p.start(uri, headers, target, paused) == nil
+}
+
+func (p *Player) PositionMS() int64 {
+	p.mu.Lock()
+	s := p.sess
+	p.mu.Unlock()
+	if s == nil {
+		return -1
+	}
+	return s.positionMS()
+}
+
+func (p *Player) DurationMS() int64 {
+	p.mu.Lock()
+	s := p.sess
+	p.mu.Unlock()
+	if s == nil {
+		return -1
+	}
+	d := s.durationMS.Load()
+	if d > 0 {
+		return d
+	}
+	return -1
+}
+
+func (p *Player) State() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.state
+}
+
+func (p *Player) Poll() Event {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.sess == nil || !p.hasEvent {
+		return Event{Type: EventNone, Buffering: -1}
+	}
+	ev := p.event
+	p.hasEvent = false
+	p.event = Event{}
+	if ev.Buffering == 0 {
+		ev.Buffering = -1
+	}
+	return ev
+}
+
+func (p *Player) emit(id uint64, ev Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.sess == nil || p.sess.id != id {
+		return
+	}
+	if ev.Type != EventError && ev.Type != EventEOS {
+		ev.Buffering = -1
+	}
+	p.event = ev
+	p.hasEvent = true
+	if ev.Type == EventError {
+		p.state = 1
+	}
+}
+
+type session struct {
+	id      uint64
+	uri     string
+	headers map[string]string
+	fake    bool
+	local   bool
+	player  *Player
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    chan struct{}
+
+	startSamples int64
+	baseSamples  int64
+
+	sampleRate          atomic.Int64
+	durationMS          atomic.Int64
+	decodedSamples      atomic.Int64
+	fakePositionSamples atomic.Int64
+	finalSamples        atomic.Int64
+
+	devMu sync.Mutex
+	dev   pcmDevice
+
+	pauseMu sync.Mutex
+	paused  bool
+	wake    chan struct{}
+}
+
+func (s *session) setDevice(d pcmDevice) {
+	s.devMu.Lock()
+	s.dev = d
+	s.devMu.Unlock()
+}
+
+func (s *session) device() pcmDevice {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	return s.dev
+}
+
+func (s *session) positionMS() int64 {
+	rate := s.sampleRate.Load()
+	if rate <= 0 {
+		return 0
+	}
+	base := s.baseSamples * 1000 / rate
+	if s.fake {
+		return base + s.fakePositionSamples.Load()*1000/rate
+	}
+	if dev := s.device(); dev != nil {
+		if playedBytes, err := dev.positionBytes(); err == nil {
+			// 16-bit stereo PCM: 4 bytes per sample frame.
+			return base + playedBytes*1000/(int64(rate)*4)
+		}
+	}
+	if final := s.finalSamples.Load(); final > 0 {
+		return final * 1000 / rate
+	}
+	return base
+}
+
+func (s *session) isPaused() bool {
+	s.pauseMu.Lock()
+	defer s.pauseMu.Unlock()
+	return s.paused
+}
+
+func (s *session) setPaused(paused bool) {
+	s.pauseMu.Lock()
+	if s.paused != paused {
+		s.paused = paused
+		if s.wake != nil {
+			close(s.wake)
+		}
+		s.wake = make(chan struct{})
+	}
+	s.pauseMu.Unlock()
+
+	if dev := s.device(); dev != nil {
+		if paused {
+			dev.pause()
+		} else {
+			dev.restart()
+		}
+	}
+}
+
+func (s *session) waitResume(ctx context.Context) bool {
+	for {
+		s.pauseMu.Lock()
+		if !s.paused {
+			s.pauseMu.Unlock()
+			return true
+		}
+		ch := s.wake
+		s.pauseMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ch:
+		}
+	}
+}
+
+func (s *session) reportError(err error) {
+	if err == nil || s.ctx.Err() != nil {
+		return
+	}
+	s.player.emit(s.id, Event{Type: EventError, Message: err.Error(), Buffering: -1})
+}
+
+func (s *session) reportEOS() {
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.player.emit(s.id, Event{Type: EventEOS, Buffering: -1})
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (s *session) openStream() (io.ReadCloser, int64, error) {
+	if s.local {
+		u, err := url.Parse(s.uri)
+		if err != nil {
+			return nil, 0, fmt.Errorf("audio: invalid file URL: %w", err)
+		}
+		path := u.Path
+		if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+			path = "//" + u.Host + path
+		}
+		// file:///C:/path -> C:/path on Windows.
+		if len(path) >= 3 && path[0] == '/' && path[2] == ':' {
+			path = path[1:]
+		}
+		f, err := os.Open(filepath.FromSlash(path))
+		if err != nil {
+			return nil, 0, fmt.Errorf("audio: open file: %w", err)
+		}
+		var size int64 = -1
+		if st, err := f.Stat(); err == nil {
+			size = st.Size()
+		}
+		return f, size, nil
+	}
+
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodGet, s.uri, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("audio: invalid URL: %w", err)
+	}
+	for k, v := range s.headers {
+		req.Header.Set(k, v)
+	}
+	// http.DefaultClient has no overall request timeout; cancellation comes from
+	// the request context when Stop/Close/Play replaces this session.
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("audio: request failed: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		resp.Body.Close()
+		return nil, 0, fmt.Errorf("audio: HTTP %s", resp.Status)
+	}
+	return resp.Body, resp.ContentLength, nil
+}
+
+func (s *session) run() {
+	defer close(s.done)
+	defer s.cancel()
+
+	body, contentLength, err := s.openStream()
+	if err != nil {
+		s.reportError(err)
+		return
+	}
+	defer body.Close()
+
+	sn := newSniffReader(body, 64*1024)
+	var head [4]byte
+	nh, headErr := io.ReadFull(sn, head[:])
+	if headErr != nil && headErr != io.EOF && headErr != io.ErrUnexpectedEOF {
+		s.reportError(fmt.Errorf("audio: read stream: %w", headErr))
+		return
+	}
+	reader := io.MultiReader(bytes.NewReader(head[:nh]), sn)
+	dec, dur, err := openPCMStream(reader, sn, contentLength, head[:nh])
+	if err != nil {
+		s.reportError(fmt.Errorf("audio: decode failed: %w", err))
+		return
+	}
+	rate := dec.SampleRate()
+	if rate <= 0 {
+		s.reportError(errors.New("audio: invalid sample rate"))
+		return
+	}
+	s.sampleRate.Store(int64(rate))
+	if dur > 0 {
+		s.durationMS.Store(dur)
+	}
+	sn.Release()
+
+	if s.startSamples > 0 {
+		skipBytes := s.startSamples * 4 // 16-bit stereo PCM: 4 bytes per frame
+		skipped, skipErr := io.CopyN(io.Discard, dec, skipBytes)
+		s.baseSamples = skipped / 4
+		if skipErr != nil {
+			if skipErr == io.EOF || skipErr == io.ErrUnexpectedEOF {
+				if s.durationMS.Load() <= 0 {
+					s.durationMS.Store(s.baseSamples * 1000 / int64(rate))
+				}
+				s.finalSamples.Store(s.baseSamples)
+				s.reportEOS()
+				return
+			}
+			if s.ctx.Err() != nil {
+				return
+			}
+			s.reportError(fmt.Errorf("audio: seek failed: %w", skipErr))
+			return
+		}
+	}
+
+	if s.fake {
+		s.runFake(dec, rate)
+		return
+	}
+	s.runReal(dec, rate)
+}
+
+// runFake decodes the whole stream without opening an audio device, mirroring
+// GStreamer's fakesink behaviour for tests.
+func (s *session) runFake(dec pcmStream, rate int) {
+	buf := make([]byte, 16*1024)
+	samples := s.baseSamples
+	for {
+		if s.ctx.Err() != nil {
+			return
+		}
+		if !s.waitResume(s.ctx) {
+			return
+		}
+		n, err := io.ReadFull(dec, buf)
+		if s.ctx.Err() != nil {
+			return
+		}
+		if n > 0 {
+			n -= n % 4
+			if n > 0 {
+				samples += int64(n / 4)
+				s.decodedSamples.Store(samples)
+				s.fakePositionSamples.Store(samples - s.baseSamples)
+			}
+		}
+		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				if s.durationMS.Load() <= 0 && rate > 0 {
+					s.durationMS.Store(samples * 1000 / int64(rate))
+				}
+				s.finalSamples.Store(samples)
+				s.reportEOS()
+				return
+			}
+			if s.ctx.Err() != nil {
+				return
+			}
+			s.reportError(fmt.Errorf("audio: decode failed: %w", err))
+			return
+		}
+	}
+}
+
+func (s *session) runReal(dec pcmStream, rate int) {
+	dev, err := newPCMDevice(rate, realBufferCount, realBufferSize)
+	if err != nil {
+		s.reportError(err)
+		return
+	}
+	s.setDevice(dev)
+	defer func() {
+		s.setDevice(nil)
+		dev.shutdown()
+		runtime.KeepAlive(dev)
+	}()
+
+	if s.isPaused() {
+		dev.pause()
+	}
+
+	var busy [realBufferCount]bool
+	samples := s.baseSamples
+	eof := false
+
+	for {
+		if s.ctx.Err() != nil {
+			return
+		}
+		if !s.waitResume(s.ctx) {
+			return
+		}
+
+		anyBusy := false
+		for i := 0; i < realBufferCount; i++ {
+			if busy[i] && dev.isDone(i) {
+				busy[i] = false
+			}
+			if busy[i] {
+				anyBusy = true
+			}
+		}
+
+		if eof {
+			if !anyBusy {
+				dev.finish()
+				s.finalSamples.Store(s.decodedSamples.Load())
+				s.reportEOS()
+				return
+			}
+			if !sleepCtx(s.ctx, pollInterval) {
+				return
+			}
+			continue
+		}
+
+		slot := -1
+		for i := 0; i < realBufferCount; i++ {
+			if !busy[i] {
+				slot = i
+				break
+			}
+		}
+		if slot < 0 {
+			if !sleepCtx(s.ctx, pollInterval) {
+				return
+			}
+			continue
+		}
+
+		buf := dev.buffer(slot)
+		n, err := io.ReadFull(dec, buf)
+		if s.ctx.Err() != nil {
+			return
+		}
+		if n > 0 {
+			n -= n % 4
+			if n > 0 {
+				if !s.waitResume(s.ctx) {
+					return
+				}
+				if s.ctx.Err() != nil {
+					return
+				}
+				samples += int64(n / 4)
+				s.decodedSamples.Store(samples)
+				applyGain(buf[:n], s.player.gain())
+				if werr := dev.prepareWrite(slot, n); werr != nil {
+					if s.ctx.Err() != nil {
+						return
+					}
+					s.reportError(werr)
+					return
+				}
+				busy[slot] = true
+			}
+		}
+		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				eof = true
+				if s.durationMS.Load() <= 0 && rate > 0 {
+					s.durationMS.Store(samples * 1000 / int64(rate))
+				}
+			} else if s.ctx.Err() != nil {
+				return
+			} else {
+				s.reportError(fmt.Errorf("audio: decode failed: %w", err))
+				return
+			}
+		}
+	}
+}

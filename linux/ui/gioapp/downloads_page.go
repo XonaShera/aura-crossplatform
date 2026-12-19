@@ -91,12 +91,62 @@ func downloadStatusText(job downloads.Job, prog float32) string {
 	}
 }
 
+// downloadJobForSong returns the completed download job for a song, if any.
+func downloadJobForSong(snap appcore.Snapshot, songID string) (downloads.Job, bool) {
+	if songID == "" {
+		return downloads.Job{}, false
+	}
+	for _, job := range snap.Downloads {
+		if job.Status != downloads.StatusCompleted {
+			continue
+		}
+		if job.SongID == songID || job.ID == songID {
+			return job, true
+		}
+	}
+	return downloads.Job{}, false
+}
+
+// songForDownloadJob returns the library song for a completed job, or a
+// metadata-only fallback when the library has not been loaded yet.
+func songForDownloadJob(job downloads.Job, snap appcore.Snapshot) subsonic.Song {
+	if job.SongID != "" {
+		for _, s := range snap.LibrarySongs {
+			if s.ID == job.SongID {
+				return s
+			}
+		}
+	}
+	id := job.SongID
+	if id == "" {
+		id = job.ID
+	}
+	return subsonic.Song{
+		ID:       id,
+		Title:    job.Title,
+		Artist:   job.Artist,
+		Album:    job.Album,
+		CoverArt: job.CoverArt,
+		Duration: job.Duration,
+		Suffix:   job.Suffix,
+	}
+}
+
 func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	jobs := snap.Downloads
 	stats := snap.DownloadStats
 	total := stats.Total
 	if total < len(jobs) {
 		total = len(jobs)
+	}
+	var activeJobs []downloads.Job
+	var downloadedSongs []subsonic.Song
+	for _, job := range jobs {
+		if job.Status == downloads.StatusCompleted {
+			downloadedSongs = append(downloadedSongs, songForDownloadJob(job, snap))
+		} else {
+			activeJobs = append(activeJobs, job)
+		}
 	}
 	header := u.pageHeaderWithActions(i18n.T("Downloads"), "", 346, 38, func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
@@ -163,34 +213,42 @@ func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	})
 	children := []layout.Widget{header}
-	if total == 0 {
+	if total == 0 || (len(activeJobs) == 0 && len(downloadedSongs) == 0) {
 		children = append(children, u.downloadsEmptyWidget(th))
 		return u.vstack(14, children...)
 	}
 	children = append(children, u.downloadsSummaryWidget(snap, th), u.vspace(2))
-	children = append(children, func(gtx layout.Context) layout.Dimensions {
-		W := gtx.Constraints.Max.X
-		if W <= 0 {
-			W = gtx.Constraints.Min.X
-		}
-		gtx.Constraints.Min.X = W
-		gap := gtx.Dp(unit.Dp(12))
-		y := 0
-		for i, job := range jobs {
-			j := job
-			idx := i
-			h := u.downloadCardHeight(gtx, W, j)
-			withRect(gtx, image.Rect(0, y, W, y+h), func(cg layout.Context) layout.Dimensions {
-				u.downloadJobCard(cg, j, idx, snap, th)
-				return layout.Dimensions{Size: image.Pt(W, h)}
-			})
-			y += h + gap
-		}
-		if len(jobs) > 0 {
-			y -= gap
-		}
-		return layout.Dimensions{Size: image.Pt(W, y)}
-	})
+	if len(activeJobs) > 0 {
+		children = append(children, func(gtx layout.Context) layout.Dimensions {
+			W := gtx.Constraints.Max.X
+			if W <= 0 {
+				W = gtx.Constraints.Min.X
+			}
+			gtx.Constraints.Min.X = W
+			gap := gtx.Dp(unit.Dp(12))
+			y := 0
+			for i, job := range activeJobs {
+				j := job
+				idx := i
+				h := u.downloadCardHeight(gtx, W, j)
+				withRect(gtx, image.Rect(0, y, W, y+h), func(cg layout.Context) layout.Dimensions {
+					u.downloadJobCard(cg, j, idx, snap, th)
+					return layout.Dimensions{Size: image.Pt(W, h)}
+				})
+				y += h + gap
+			}
+			if len(activeJobs) > 0 {
+				y -= gap
+			}
+			return layout.Dimensions{Size: image.Pt(W, y)}
+		})
+	}
+	if len(downloadedSongs) > 0 {
+		children = append(children, u.sectionTitle(i18n.T("Downloaded Songs")))
+		children = append(children, u.songTableWidget("downloads:songs", downloadedSongs, false, th, snap, func(idx int) {
+			u.core.PlayList(downloadedSongs, idx, false)
+		}))
+	}
 	return u.vstack(14, children...)
 }
 
@@ -482,31 +540,5 @@ func (u *UI) downloadJobCard(gtx layout.Context, job downloads.Job, idx int, sna
 }
 
 func (u *UI) playDownloadedJob(job downloads.Job, snap appcore.Snapshot) {
-	var song subsonic.Song
-	found := false
-	if job.SongID != "" {
-		for _, s := range snap.LibrarySongs {
-			if s.ID == job.SongID {
-				song = s
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
-		id := job.SongID
-		if id == "" {
-			id = job.ID
-		}
-		song = subsonic.Song{
-			ID:       id,
-			Title:    job.Title,
-			Artist:   job.Artist,
-			Album:    job.Album,
-			CoverArt: job.CoverArt,
-			Duration: job.Duration,
-			Suffix:   job.Suffix,
-		}
-	}
-	u.core.PlayList([]subsonic.Song{song}, 0, false)
+	u.core.PlayList([]subsonic.Song{songForDownloadJob(job, snap)}, 0, false)
 }

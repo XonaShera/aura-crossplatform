@@ -80,6 +80,10 @@ go test ./...
 go vet ./...
 go build -o bin/aura ./cmd/aura
 
+# Статический single-file Linux-билд (launcher + встроенный runtime,
+# без внешнего GStreamer; требует системный GPU/EGL и ALSA-сервер)
+make static            # -> bin/aura (ELF statically linked)
+
 # Windows (чистый Go, без cgo)
 make windows-386       # -> ../win-x86/aura.exe
 make windows-amd64     # -> ../win-x64/aura.exe

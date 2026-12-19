@@ -789,11 +789,25 @@ func (u *UI) scrollArea(gtx layout.Context, key string, content layout.Widget) l
 		// A manual scroll wins over an in-flight auto-follow request.
 		delete(u.scrollRequests, key)
 	}
+	// Reserve a gutter on the right for the visible scrollbar so it never
+	// covers content (for example the Time column of a song table).
+	hideBar := key == "np:lyrics" || key == "pane:lyrics"
+	barW := gtx.Dp(unit.Dp(8))
+	if barW < 4 {
+		barW = 4
+	}
+	contentW := w
+	if !hideBar {
+		gutter := barW + gtx.Dp(unit.Dp(6))
+		if w-gutter >= 40 {
+			contentW = w - gutter
+		}
+	}
 	// measure and record content
 	cgtx := gtx
 	cgtx.Constraints = layout.Constraints{
 		Min: image.Point{},
-		Max: image.Pt(w, 1<<20),
+		Max: image.Pt(contentW, 1<<20),
 	}
 	m := op.Record(cgtx.Ops)
 	dims := content(cgtx)
@@ -844,12 +858,7 @@ func (u *UI) scrollArea(gtx layout.Context, key string, content layout.Widget) l
 	trans.Pop()
 	area.Pop()
 	// scrollbar (lyrics are driven automatically and stay free of a visible bar)
-	hideBar := key == "np:lyrics" || key == "pane:lyrics"
 	if !hideBar && contentH > h && maxOff > 0 {
-		barW := gtx.Dp(unit.Dp(8))
-		if barW < 4 {
-			barW = 4
-		}
 		thumbH := maxInt(18, int(float32(h)*float32(h)/float32(contentH)))
 		if thumbH > h {
 			thumbH = h
@@ -1023,7 +1032,7 @@ func (u *UI) drawTextRect(gtx layout.Context, r image.Rectangle, txt string, opt
 	}
 	inner := gtx
 	inner.Constraints = layout.Constraints{Min: image.Point{}, Max: r.Size()}
-	if opt.align == text.Middle {
+	if opt.align == text.Middle || opt.align == text.End {
 		inner.Constraints.Min.X = r.Dx()
 	}
 	tr := op.Offset(r.Min).Push(gtx.Ops)

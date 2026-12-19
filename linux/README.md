@@ -14,7 +14,17 @@ GLES2/OpenGL. GTK/libadwaita больше не требуются.
 cd linux
 go build -o bin/aura ./cmd/aura
 ./bin/aura
+
+# single-file self-contained (statically linked launcher + bundled runtime)
+make static
+./bin/aura
 ```
+
+`make static` собирает внутренний бинарник с pure-Go MP3-бэкендом и ALSA,
+упаковывает его вместе с нужными shared-библиотеками и glibc-загрузчиком в
+статический Go-launcher (CGO_ENABLED=0). При первом запуске runtime
+распаковывается в `~/.cache/aura-static/`, системными остаются только
+GPU/EGL-драйвер (Mesa) и звуковой сервер (PipeWire/PulseAudio/ALSA).
 
 Проверки:
 
