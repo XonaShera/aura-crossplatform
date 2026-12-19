@@ -119,10 +119,10 @@ func isFileURI(uri string) bool {
 }
 
 func (p *Player) Play(uri string, headers map[string]string) error {
-	return p.start(uri, headers, 0, false)
+	return p.start(uri, headers, 0, false, nil)
 }
 
-func (p *Player) start(uri string, headers map[string]string, startMS int64, paused bool) error {
+func (p *Player) start(uri string, headers map[string]string, startMS int64, paused bool, seekMeta *flacStreamInfo) error {
 	hdr := sanitizeHeaders(headers)
 	if startMS < 0 {
 		startMS = 0
@@ -148,18 +148,19 @@ func (p *Player) start(uri string, headers map[string]string, startMS int64, pau
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{
-		id:      id,
-		uri:     uri,
-		headers: hdr,
-		fake:    fake,
-		player:  p,
-		ctx:     ctx,
-		cancel:  cancel,
-		done:    make(chan struct{}),
-		wake:    make(chan struct{}),
-		startMS: startMS,
-		local:   isFileURI(uri),
-		paused:  paused,
+		id:       id,
+		uri:      uri,
+		headers:  hdr,
+		fake:     fake,
+		player:   p,
+		ctx:      ctx,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		wake:     make(chan struct{}),
+		startMS:  startMS,
+		seekMeta: seekMeta,
+		local:    isFileURI(uri),
+		paused:   paused,
 	}
 
 	p.mu.Lock()
@@ -246,8 +247,9 @@ func (p *Player) Seek(seconds float64) bool {
 	}
 	paused := p.state == 3
 	uri, headers := s.uri, s.headers
+	seekMeta := s.flacMeta.Load()
 	p.mu.Unlock()
-	return p.start(uri, headers, int64(math.Round(seconds*1000)), paused) == nil
+	return p.start(uri, headers, int64(math.Round(seconds*1000)), paused, seekMeta) == nil
 }
 
 func (p *Player) PositionMS() int64 {
@@ -324,12 +326,14 @@ type session struct {
 
 	startMS     int64
 	baseSamples int64
+	seekMeta    *flacStreamInfo
 
 	sampleRate          atomic.Int64
 	durationMS          atomic.Int64
 	decodedSamples      atomic.Int64
 	fakePositionSamples atomic.Int64
 	finalSamples        atomic.Int64
+	flacMeta            atomic.Pointer[flacStreamInfo]
 
 	devMu sync.Mutex
 	dev   pcmDevice
@@ -505,25 +509,52 @@ func (s *session) run() {
 	defer close(s.done)
 	defer s.cancel()
 
-	body, contentLength, err := s.openStream()
-	if err != nil {
-		s.reportError(err)
-		return
+	var body io.ReadCloser
+	var dec pcmStream
+	var dur int64
+	var contentLength int64
+	alreadyAtTarget := false
+
+	if s.seekMeta != nil {
+		if b, d, ms, ok, _ := s.tryFastFLACSeek(s.seekMeta); ok {
+			body, dec, dur, alreadyAtTarget = b, d, ms, true
+		}
+	}
+	if !alreadyAtTarget {
+		b, cl, err := s.openStream()
+		if err != nil {
+			s.reportError(err)
+			return
+		}
+		body = b
+		contentLength = cl
+		sn := newSniffReader(body, 64*1024)
+		var head [4]byte
+		nh, headErr := io.ReadFull(sn, head[:])
+		if headErr != nil && headErr != io.EOF && headErr != io.ErrUnexpectedEOF {
+			body.Close()
+			s.reportError(fmt.Errorf("audio: read stream: %w", headErr))
+			return
+		}
+		reader := io.MultiReader(bytes.NewReader(head[:nh]), sn)
+		dec, dur, err = openPCMStream(reader, sn, contentLength, head[:nh])
+		if err != nil {
+			body.Close()
+			s.reportError(fmt.Errorf("audio: decode failed: %w", err))
+			return
+		}
+		sn.Release()
 	}
 	defer body.Close()
-
-	sn := newSniffReader(body, 64*1024)
-	var head [4]byte
-	nh, headErr := io.ReadFull(sn, head[:])
-	if headErr != nil && headErr != io.EOF && headErr != io.ErrUnexpectedEOF {
-		s.reportError(fmt.Errorf("audio: read stream: %w", headErr))
-		return
-	}
-	reader := io.MultiReader(bytes.NewReader(head[:nh]), sn)
-	dec, dur, err := openPCMStream(reader, sn, contentLength, head[:nh])
-	if err != nil {
-		s.reportError(fmt.Errorf("audio: decode failed: %w", err))
-		return
+	if fi, ok := dec.(interface{ FLACInfo() *flacStreamInfo }); ok {
+		if info := fi.FLACInfo(); info != nil {
+			if info.fileSize <= 0 && contentLength > 0 {
+				info.fileSize = contentLength
+			}
+			if info.fileSize > 0 {
+				s.flacMeta.Store(info)
+			}
+		}
 	}
 	rate := dec.SampleRate()
 	if rate <= 0 {
@@ -534,30 +565,31 @@ func (s *session) run() {
 	if dur > 0 {
 		s.durationMS.Store(dur)
 	}
-	sn.Release()
 
 	if s.startMS > 0 {
 		targetSamples := (s.startMS*int64(rate) + 500) / 1000
 		// Report the target position while decoding/discarding the stream, so
 		// the UI stays on the seeked time even if the skip takes a moment.
 		s.baseSamples = targetSamples
-		skipBytes := targetSamples * 4 // 16-bit stereo PCM: 4 bytes per frame
-		skipped, skipErr := io.CopyN(io.Discard, dec, skipBytes)
-		s.baseSamples = skipped / 4
-		if skipErr != nil {
-			if skipErr == io.EOF || skipErr == io.ErrUnexpectedEOF {
-				if s.durationMS.Load() <= 0 {
-					s.durationMS.Store(s.baseSamples * 1000 / int64(rate))
+		if !alreadyAtTarget {
+			skipBytes := targetSamples * 4 // 16-bit stereo PCM: 4 bytes per frame
+			skipped, skipErr := io.CopyN(io.Discard, dec, skipBytes)
+			s.baseSamples = skipped / 4
+			if skipErr != nil {
+				if skipErr == io.EOF || skipErr == io.ErrUnexpectedEOF {
+					if s.durationMS.Load() <= 0 {
+						s.durationMS.Store(s.baseSamples * 1000 / int64(rate))
+					}
+					s.finalSamples.Store(s.baseSamples)
+					s.reportEOS()
+					return
 				}
-				s.finalSamples.Store(s.baseSamples)
-				s.reportEOS()
+				if s.ctx.Err() != nil {
+					return
+				}
+				s.reportError(fmt.Errorf("audio: seek failed: %w", skipErr))
 				return
 			}
-			if s.ctx.Err() != nil {
-				return
-			}
-			s.reportError(fmt.Errorf("audio: seek failed: %w", skipErr))
-			return
 		}
 	}
 
