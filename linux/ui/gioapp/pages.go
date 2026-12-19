@@ -384,7 +384,7 @@ func (u *UI) openTrackMenu(song subsonic.Song) {
 func trackColumns(gtx layout.Context, W int) (artistX, ratingX, timeX int) {
 	timeW := gtx.Dp(unit.Dp(52))
 	ratingW := gtx.Dp(unit.Dp(92))
-	artistW := gtx.Dp(unit.Dp(172))
+	artistW := gtx.Dp(unit.Dp(200))
 	timeX = W - timeW
 	ratingX = timeX - ratingW
 	artistX = ratingX - artistW
@@ -484,33 +484,69 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 		}
 		u.drawTextRow(g, image.Rect(titleX, 0, titleRight, H), title, textOptions{size: 15, color: titleColor})
 
-		// artist (links when an id is known)
-		artistRect := image.Rect(artistX, 0, artistX+g.Dp(unit.Dp(160)), H)
+		// artist credits: each artist is a separate clickable link
+		artistRect := image.Rect(artistX, 0, maxInt(artistX+40, ratingX-g.Dp(unit.Dp(8))), H)
 		if artistRect.Dx() > 10 {
-			artistName := song.Artist
-			if artistName == "" {
-				artistName = i18n.T("Unknown artist")
+			refs := u.songArtistRefs(song, snap)
+			if len(refs) == 0 {
+				refs = []subsonic.ArtistRef{{Name: i18n.T("Unknown artist")}}
 			}
-			if song.ArtistID != "" {
-				withRect(g, artistRect, func(ag layout.Context) layout.Dimensions {
-					aw, ah := artistRect.Dx(), artistRect.Dy()
-					_, ac := u.clickable(ag, "artist:"+key, func(tg layout.Context) layout.Dimensions {
-						col := colTextDim
-						if u.clickState("artist:" + key).hovered {
-							col = th.accent
-						}
-						u.drawTextRow(tg, image.Rect(0, 0, aw, ah), artistName, textOptions{size: 14, color: col})
-						return layout.Dimensions{Size: image.Pt(aw, ah)}
-					}, nil)
-					if ac.clicked {
-						nestedClick = true
-						u.core.OpenArtist(subsonic.Artist{ID: song.ArtistID, Name: song.Artist})
+			withRect(g, artistRect, func(ag layout.Context) layout.Dimensions {
+				aw, ah := artistRect.Dx(), artistRect.Dy()
+				opt := textOptions{size: 14, color: colTextDim}
+				x := 0
+				for i, ref := range refs {
+					if ref.Name == "" {
+						continue
 					}
-					return layout.Dimensions{Size: image.Pt(aw, ah)}
-				})
-			} else {
-				u.drawTextRow(g, artistRect, artistName, textOptions{size: 14, color: colTextDim})
-			}
+					if i > 0 {
+						sepW := u.measureTextExtent(ag, "; ", aw, opt).X
+						if x+sepW > aw {
+							break
+						}
+						u.drawTextRow(ag, image.Rect(x, 0, x+sepW, ah), "; ", opt)
+						x += sepW
+					}
+					if x >= aw {
+						break
+					}
+					nameW := u.measureTextExtent(ag, ref.Name, aw, opt).X
+					truncated := false
+					if x+nameW > aw {
+						nameW = aw - x
+						truncated = true
+					}
+					if nameW <= ag.Dp(unit.Dp(8)) {
+						break
+					}
+					r := image.Rect(x, 0, x+nameW, ah)
+					if ref.ID != "" {
+						key := fmt.Sprintf("artist:%s:%d", key, i)
+						withRect(ag, r, func(tg layout.Context) layout.Dimensions {
+							_, ac := u.clickable(tg, key, func(ig layout.Context) layout.Dimensions {
+								col := colTextDim
+								if u.clickState(key).hovered {
+									col = th.accent
+								}
+								u.drawTextRow(ig, image.Rect(0, 0, r.Dx(), r.Dy()), ref.Name, textOptions{size: 14, color: col, truncate: truncated})
+								return layout.Dimensions{Size: r.Size()}
+							}, nil)
+							if ac.clicked {
+								nestedClick = true
+								u.core.OpenArtist(subsonic.Artist{ID: ref.ID, Name: ref.Name})
+							}
+							return layout.Dimensions{Size: r.Size()}
+						})
+					} else {
+						u.drawTextRow(ag, r, ref.Name, textOptions{size: 14, color: colTextDim, truncate: truncated})
+					}
+					x += nameW
+					if truncated {
+						break
+					}
+				}
+				return layout.Dimensions{Size: image.Pt(aw, ah)}
+			})
 		}
 
 		// rating stars (five small stars; clicking sets/toggles)
@@ -1831,15 +1867,134 @@ func (u *UI) detailCoverWidget(title, key, coverID string, sizeDP float32) layou
 	}
 }
 
+func (u *UI) resolvedArtistRefs(display, primaryID string, explicit []subsonic.ArtistRef, snap appcore.Snapshot) []subsonic.ArtistRef {
+	if len(explicit) > 0 {
+		return explicit
+	}
+	name := strings.TrimSpace(display)
+	if name == "" {
+		return nil
+	}
+	parts := strings.Split(name, ";")
+	refs := make([]subsonic.ArtistRef, 0, len(parts))
+	resolved := false
+	for _, part := range parts {
+		n := strings.TrimSpace(part)
+		if n == "" {
+			continue
+		}
+		id := ""
+		for _, a := range snap.LibraryArtists {
+			if strings.EqualFold(strings.TrimSpace(a.Name), n) {
+				id = a.ID
+				resolved = true
+				break
+			}
+		}
+		refs = append(refs, subsonic.ArtistRef{ID: id, Name: n})
+	}
+	if !resolved && primaryID != "" {
+		if len(refs) <= 1 {
+			return []subsonic.ArtistRef{{ID: primaryID, Name: name}}
+		}
+		refs[0].ID = primaryID
+	}
+	if len(refs) == 1 && refs[0].ID == "" && primaryID != "" {
+		refs[0].ID = primaryID
+	}
+	return refs
+}
+
+func (u *UI) albumArtistRefs(album subsonic.AlbumWithSongs, snap appcore.Snapshot) []subsonic.ArtistRef {
+	if len(album.Artists) > 0 {
+		return album.Artists
+	}
+	for _, song := range album.Songs {
+		if len(song.Artists) > 0 {
+			return song.Artists
+		}
+	}
+	return u.resolvedArtistRefs(album.Artist, album.ArtistID, nil, snap)
+}
+
+func (u *UI) songArtistRefs(song subsonic.Song, snap appcore.Snapshot) []subsonic.ArtistRef {
+	return u.resolvedArtistRefs(song.Artist, song.ArtistID, song.Artists, snap)
+}
+
+// artistMetaWidget renders artist credits as clickable links followed by the
+// remaining metadata (year, song count, etc.) with word-style wrapping.
+func (u *UI) artistMetaWidget(artists []subsonic.ArtistRef, rest string, th uiTheme) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		W := gtx.Constraints.Max.X
+		if W <= 0 {
+			W = gtx.Constraints.Min.X
+		}
+		gtx.Constraints.Min.X = W
+		type seg struct {
+			text string
+			id   string
+			name string
+			link bool
+		}
+		var segs []seg
+		for i, a := range artists {
+			if i > 0 {
+				segs = append(segs, seg{text: "; "})
+			}
+			segs = append(segs, seg{text: a.Name, id: a.ID, name: a.Name, link: a.ID != ""})
+		}
+		if rest != "" {
+			if len(segs) > 0 {
+				segs = append(segs, seg{text: " · " + rest})
+			} else {
+				segs = append(segs, seg{text: rest})
+			}
+		}
+		opt := textOptions{size: 16, color: colTextDim}
+		sample := u.measureTextExtent(gtx, "Ag", W, opt)
+		lineH := sample.Y + gtx.Dp(unit.Dp(4))
+		x, y := 0, 0
+		for i, sg := range segs {
+			if sg.text == "" {
+				continue
+			}
+			sz := u.measureTextExtent(gtx, sg.text, W, opt)
+			if x > 0 && x+sz.X > W {
+				x = 0
+				y += lineH
+			}
+			r := image.Rect(x, y, x+sz.X, y+lineH)
+			if sg.link {
+				key := fmt.Sprintf("artistmeta:%d:%s", i, sg.id)
+				withRect(gtx, r, func(tg layout.Context) layout.Dimensions {
+					_, c := u.clickable(tg, key, func(ig layout.Context) layout.Dimensions {
+						col := colTextDim
+						if u.clickState(key).hovered {
+							col = th.accent
+						}
+						u.drawTextRow(ig, image.Rect(0, 0, r.Dx(), r.Dy()), sg.text, textOptions{size: 16, color: col})
+						return layout.Dimensions{Size: r.Size()}
+					}, nil)
+					if c.clicked {
+						u.core.OpenArtist(subsonic.Artist{ID: sg.id, Name: sg.name})
+					}
+					return layout.Dimensions{Size: r.Size()}
+				})
+			} else {
+				u.drawTextRow(gtx, r, sg.text, opt)
+			}
+			x += sz.X
+		}
+		return layout.Dimensions{Size: image.Pt(W, maxInt(lineH, y+lineH))}
+	}
+}
+
 func (u *UI) albumDetailBody(snap appcore.Snapshot, album subsonic.AlbumWithSongs, th uiTheme) layout.Widget {
 	title := album.Name
 	if title == "" {
 		title = i18n.T("Album")
 	}
 	metaParts := make([]string, 0, 4)
-	if album.Artist != "" {
-		metaParts = append(metaParts, album.Artist)
-	}
 	if album.Year > 0 {
 		metaParts = append(metaParts, fmt.Sprintf("%d", album.Year))
 	}
@@ -1848,6 +2003,7 @@ func (u *UI) albumDetailBody(snap appcore.Snapshot, album subsonic.AlbumWithSong
 		count = album.SongCount
 	}
 	metaParts = append(metaParts, i18n.NSongs(count))
+	artists := u.albumArtistRefs(album, snap)
 	coverID := album.CoverArt
 	if coverID == "" {
 		coverID = album.ID
@@ -1857,7 +2013,7 @@ func (u *UI) albumDetailBody(snap appcore.Snapshot, album subsonic.AlbumWithSong
 		u.vspace(26),
 		u.detailTitleWidget(title),
 		u.vspace(6),
-		u.wrappedTextWidget(strings.Join(metaParts, " · "), textOptions{size: 16, color: colTextDim, wrapWords: true}, 900),
+		u.artistMetaWidget(artists, strings.Join(metaParts, " · "), th),
 		u.vspace(10),
 		func(gtx layout.Context) layout.Dimensions {
 			H := gtx.Dp(unit.Dp(38))

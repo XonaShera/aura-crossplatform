@@ -25,6 +25,12 @@ func (s Server) BaseURL(useLocal bool) string {
 	return trimTrailingSlash(s.URL)
 }
 
+// ArtistRef is an OpenSubsonic artist credit (song/album `artists` array).
+type ArtistRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type ReplayGainInfo struct {
 	TrackGain float64 `json:"trackGain"`
 	AlbumGain float64 `json:"albumGain"`
@@ -53,6 +59,7 @@ type Song struct {
 	AlbumID     string          `json:"albumId"`
 	Artist      string          `json:"artist"`
 	ArtistID    string          `json:"artistId"`
+	Artists     []ArtistRef     `json:"artists,omitempty"`
 	Track       int             `json:"track"`
 	DiscNumber  int             `json:"discNumber"`
 	Year        int             `json:"year"`
@@ -72,18 +79,19 @@ type Song struct {
 }
 
 type Album struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Artist    string `json:"artist"`
-	ArtistID  string `json:"artistId"`
-	CoverArt  string `json:"coverArt"`
-	SongCount int    `json:"songCount"`
-	Duration  int    `json:"duration"`
-	Year      int    `json:"year"`
-	Genre     string `json:"genre"`
-	Starred   string `json:"starred"`
-	Created   string `json:"created"`
-	PlayCount int    `json:"playCount"`
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	Artist    string      `json:"artist"`
+	ArtistID  string      `json:"artistId"`
+	Artists   []ArtistRef `json:"artists,omitempty"`
+	CoverArt  string      `json:"coverArt"`
+	SongCount int         `json:"songCount"`
+	Duration  int         `json:"duration"`
+	Year      int         `json:"year"`
+	Genre     string      `json:"genre"`
+	Starred   string      `json:"starred"`
+	Created   string      `json:"created"`
+	PlayCount int         `json:"playCount"`
 }
 
 type Artist struct {
