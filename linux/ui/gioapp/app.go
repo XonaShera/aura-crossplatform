@@ -47,6 +47,7 @@ type lyricSyncState struct {
 type UI struct {
 	core      *appcore.App
 	window    *app.Window
+	platform  platformWindow
 	ops       op.Ops
 	shaper    *text.Shaper
 	images    *imageStore
@@ -201,6 +202,7 @@ func Run() (code int) {
 	)
 	for {
 		e := ui.window.Event()
+		ui.handlePlatformEvent(e)
 		switch e := e.(type) {
 		case app.DestroyEvent:
 			core.Close()
@@ -275,6 +277,7 @@ func (u *UI) Frame(gtx layout.Context) {
 	u.frameID++
 	defer u.clearStaleClickStates()
 	snap := u.core.Snapshot()
+	u.syncTitleBar(snap)
 	u.syncMadeSelection(snap)
 	th := makeTheme(snap)
 	switch snap.Route.Name {

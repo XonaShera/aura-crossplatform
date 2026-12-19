@@ -657,6 +657,17 @@ func surfaceA(srgbAlpha uint8) color.NRGBA {
 	return whiteA(srgbAlpha)
 }
 
+// textAlphaA returns primary text at a perceptual opacity: light text over
+// the dark canvas, dark ink over the light one.
+func textAlphaA(srgbAlpha uint8) color.NRGBA {
+	if lightThemeActive {
+		c := colText
+		c.A = srgbAlpha
+		return c
+	}
+	return whiteA(srgbAlpha)
+}
+
 // accentOpacity converts a perceptual accent opacity over the dark canvas into Gio's
 // linear-light alpha, keeping the gradient as subtle as the macOS original.
 func accentOpacity(c color.NRGBA, srgbA float64) color.NRGBA {

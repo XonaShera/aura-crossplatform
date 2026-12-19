@@ -435,12 +435,13 @@ const (
 )
 
 var (
-	kernel32          = syscall.NewLazySystemDLL("kernel32.dll")
-	_GetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-	_GlobalAlloc      = kernel32.NewProc("GlobalAlloc")
-	_GlobalFree       = kernel32.NewProc("GlobalFree")
-	_GlobalLock       = kernel32.NewProc("GlobalLock")
-	_GlobalUnlock     = kernel32.NewProc("GlobalUnlock")
+	kernel32            = syscall.NewLazySystemDLL("kernel32.dll")
+	_EnumResourceNamesW = kernel32.NewProc("EnumResourceNamesW")
+	_GetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
+	_GlobalAlloc        = kernel32.NewProc("GlobalAlloc")
+	_GlobalFree         = kernel32.NewProc("GlobalFree")
+	_GlobalLock         = kernel32.NewProc("GlobalLock")
+	_GlobalUnlock       = kernel32.NewProc("GlobalUnlock")
 
 	user32                        = syscall.NewLazySystemDLL("user32.dll")
 	_AdjustWindowRectEx           = user32.NewProc("AdjustWindowRectEx")
@@ -658,6 +659,23 @@ func GetModuleHandle() (syscall.Handle, error) {
 		return 0, fmt.Errorf("GetModuleHandleW failed: %v", err)
 	}
 	return syscall.Handle(h), nil
+}
+
+// FirstResourceID returns the numeric ID of the first integer-named resource
+// of the given type in module. String-named resources are skipped.
+func FirstResourceID(module syscall.Handle, resType uint32) (uint32, bool) {
+	var id uint32
+	cb := syscall.NewCallback(func(hModule, lpszType, lpszName, lParam uintptr) uintptr {
+		if id == 0 && lpszName != 0 && lpszName <= 0xffff {
+			id = uint32(lpszName)
+		}
+		return 1
+	})
+	_, _, _ = _EnumResourceNamesW.Call(uintptr(module), uintptr(resType), cb, 0)
+	if id == 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 func getDeviceCaps(hdc syscall.Handle, index int32) int {

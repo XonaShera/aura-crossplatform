@@ -6,3 +6,9 @@ Windows pointer messages are delivered but `GetPointerInfo` returns
 goroutine. The patched copy synthesises a mouse pointer event from the
 message kind and `GetKeyState` instead, and treats wheel `GetPointerInfo`
 failures as zero buttons rather than panicking.
+
+`app/os_windows.go` / `app/internal/windows/windows.go`: when no icon is
+available at `IDI_APPLICATION` or resource ID 1, the window class now loads the
+first `RT_GROUP_ICON` resource enumerated from the executable. Resource
+compilers do not always assign icon group ID 1, which left the title bar and
+taskbar with the generic placeholder icon.

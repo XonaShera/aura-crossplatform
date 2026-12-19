@@ -420,12 +420,9 @@ func (u *UI) drawVolumeControl(gtx layout.Context, key string, snap appcore.Snap
 // --- Right pane: Queue / Lyrics ---
 
 func (u *UI) drawRightPane(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int) {
-	prevLight := lightThemeActive
-	applyThemePalette(false)
-	defer applyThemePalette(prevLight)
 	// A pane of the window, like the sidebar: translucent black over the same background.
 	fillRect(gtx, image.Rect(0, 0, W, H), color.NRGBA{R: 0, G: 0, B: 0, A: 0x38})
-	fillRect(gtx, image.Rect(0, 0, 1, H), whiteA(0x12))
+	fillRect(gtx, image.Rect(0, 0, 1, H), surfaceA(0x12))
 
 	dp := func(v float32) int { return gtx.Dp(unit.Dp(v)) }
 	topPad := dp(58)
@@ -445,7 +442,7 @@ func (u *UI) drawRightPane(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 			return layout.Dimensions{Size: image.Pt(closeSize, closeSize)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
 			alpha := lerpByte(0x14, 0x24, c.hoverT())
-			fillRRect(ig, image.Rectangle{Max: size}, closeSize/2, whiteA(alpha))
+			fillRRect(ig, image.Rectangle{Max: size}, closeSize/2, surfaceA(alpha))
 		})
 		if c.clicked {
 			if u.lyricsOpen {
@@ -557,7 +554,7 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 		u.drawTextRow(g, image.Rect(W-durW, 0, W-4, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		fillHoverRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x12), c.hoverT())
+		fillHoverRRect(g, image.Rectangle{Max: sz}, 8, surfaceA(0x12), c.hoverT())
 	})
 	if c.rightClicked {
 		u.openTrackMenu(song)
@@ -653,7 +650,7 @@ func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, k
 			y = 0
 		}
 		tr := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		u.drawText(inner, i18n.T(msg), textOptions{size: 15, color: whiteA(0x8C), align: text.Middle, wrapWords: true})
+		u.drawText(inner, i18n.T(msg), textOptions{size: 15, color: textAlphaA(0x8C), align: text.Middle, wrapWords: true})
 		tr.Pop()
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}
@@ -788,7 +785,7 @@ func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, k
 						if op > 0.01 && strings.TrimSpace(lineText) != "" {
 							fontSize := float32(activeSize) * scale
 							alpha := uint8(clamp01(float64(op)) * 255)
-							textColor := whiteA(alpha)
+							textColor := textAlphaA(alpha)
 							offsetY := int(float32(lh) * (1 - scale) / 2)
 							r := image.Rect(0, y+offsetY, innerW, y+offsetY+lh)
 							withRect(g, r, func(lg layout.Context) layout.Dimensions {
@@ -812,7 +809,7 @@ func (u *UI) lyricsView(gtx layout.Context, snap appcore.Snapshot, th uiTheme, k
 							withRect(g, r, func(lg layout.Context) layout.Dimensions {
 								lw, lhh := innerW, lh
 								u.drawTextRect(lg, image.Rect(0, 0, lw, lhh), lineText, textOptions{
-									size: unit.Sp(activeSize), color: whiteA(0xCC), bold: true, wrapWords: true,
+									size: unit.Sp(activeSize), color: textAlphaA(0xCC), bold: true, wrapWords: true,
 								})
 								return layout.Dimensions{Size: image.Pt(lw, lhh)}
 							})

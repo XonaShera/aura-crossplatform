@@ -145,8 +145,12 @@ func initResources() error {
 	// Fall back to the first icon group for resources built without
 	// one, which is the previous behavior. A binary with no icon
 	// resources at all keeps an icon-less window class, as before.
+	iconIDs := []uint32{windows.IDI_APPLICATION, iconID}
+	if id, ok := windows.FirstResourceID(hInst, uint32(syscall.RT_GROUP_ICON)); ok {
+		iconIDs = append(iconIDs, id)
+	}
 	var icon syscall.Handle
-	for _, id := range []uint32{windows.IDI_APPLICATION, iconID} {
+	for _, id := range iconIDs {
 		h, err := windows.LoadImage(hInst, id, windows.IMAGE_ICON, 0, 0, windows.LR_DEFAULTSIZE|windows.LR_SHARED)
 		if err == nil {
 			icon = h
