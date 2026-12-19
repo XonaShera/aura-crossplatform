@@ -297,7 +297,8 @@ type App struct {
 
 	scan LibraryScanState
 
-	scrobbleSubmitted bool
+	scrobbleSubmitted   bool
+	nowPlayingSubmitted bool
 
 	lastfmConnecting bool
 	lastfmError      string
@@ -973,6 +974,8 @@ func (a *App) onServerSwitchedLocked(srv subsonic.Server) {
 	a.trackLoaded = false
 	a.isPlaying = false
 	a.outputVolume = 0
+	a.scrobbleSubmitted = false
+	a.nowPlayingSubmitted = false
 	a.queue = playback.NewQueue()
 	a.refreshQueueLocked()
 	a.positionMS = 0
@@ -1010,6 +1013,8 @@ func (a *App) restorePlaybackStateLocked() {
 			a.currentSong = &current
 			a.trackLoaded = false
 			a.isPlaying = false
+			a.scrobbleSubmitted = false
+			a.nowPlayingSubmitted = false
 			a.outputVolume = 0
 			if a.player != nil {
 				a.player.SetVolume(0)

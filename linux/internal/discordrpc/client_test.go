@@ -20,10 +20,20 @@ func TestFramesAndActivity(t *testing.T) {
 
 	frames := make(chan frame, 8)
 	go func() {
+		defer close(frames)
+		op, payload, err := readFrame(serverConn)
+		if err != nil {
+			return
+		}
+		frames <- frame{op, payload}
+		// Discord acknowledges the handshake with a READY frame before the
+		// client sends SET_ACTIVITY.
+		if err := writeFrame(serverConn, opFrame, []byte(`{"cmd":"DISPATCH","evt":"READY"}`)); err != nil {
+			return
+		}
 		for {
 			op, payload, err := readFrame(serverConn)
 			if err != nil {
-				close(frames)
 				return
 			}
 			frames <- frame{op, payload}

@@ -324,8 +324,8 @@ func (u *UI) settingsSelectRow(key, title, detail string, selected bool, th uiTh
 			if selected {
 				fillRRect(g, rr, 10, withAlpha(th.accent, 0x26))
 				strokeRRect(g, image.Rect(0, 0, sz.X-1, sz.Y-1), 10, 1, withAlpha(th.accent, 0x4A))
-			} else if c.hovered {
-				fillRRect(g, rr, 10, whiteA(0x0C))
+			} else if c.hoverT() > 0.001 {
+				fillHoverRRect(g, rr, 10, whiteA(0x0C), c.hoverT())
 			}
 		}
 		_, c := u.clickable(gtx, key, content, bg)
@@ -365,9 +365,7 @@ func (u *UI) settingsCheckRow(key, title, detail string, checked bool, th uiThem
 			return layout.Dimensions{Size: image.Pt(W, H)}
 		}
 		bg := func(g layout.Context, sz image.Point, c *clickArea) {
-			if c.hovered {
-				fillRRect(g, image.Rectangle{Max: sz}, 10, whiteA(0x0C))
-			}
+			fillHoverRRect(g, image.Rectangle{Max: sz}, 10, whiteA(0x0C), c.hoverT())
 		}
 		_, c := u.clickable(gtx, key, content, bg)
 		if c.clicked && onClick != nil {
@@ -592,18 +590,13 @@ func (u *UI) settingsLinkRow(key, label, url string, th uiTheme) layout.Widget {
 		gtx.Constraints.Min.X = W
 		H := gtx.Dp(unit.Dp(42))
 		content := func(g layout.Context) layout.Dimensions {
-			col := colText
-			if u.clickState(key).hovered {
-				col = th.accent
-			}
+			col := hoverMix(colText, th.accent, u.clickState(key).hoverT())
 			u.drawTextRow(g, image.Rect(8, 0, W-36, H), label, textOptions{size: 14, color: col})
 			u.drawIconTintCentered(g, image.Rect(W-34, 0, W-8, H), "chevron-right", 14, colMuted)
 			return layout.Dimensions{Size: image.Pt(W, H)}
 		}
 		_, c := u.clickable(gtx, key, content, func(g layout.Context, sz image.Point, c *clickArea) {
-			if c.hovered {
-				fillRRect(g, image.Rectangle{Max: sz}, 9, whiteA(0x0C))
-			}
+			fillHoverRRect(g, image.Rectangle{Max: sz}, 9, whiteA(0x0C), c.hoverT())
 		})
 		if c.clicked {
 			_ = u.core.OpenURL(url)
@@ -825,8 +818,8 @@ func (u *UI) settingsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 								rr := image.Rectangle{Max: sz}
 								if active {
 									fillRRect(ig, rr, 9, th.accent)
-								} else if c.hovered {
-									fillRRect(ig, rr, 9, whiteA(0x14))
+								} else if c.hoverT() > 0.001 {
+									fillHoverRRect(ig, rr, 9, whiteA(0x14), c.hoverT())
 								}
 							})
 							if c.clicked && !active {
@@ -1394,8 +1387,6 @@ func (u *UI) settingsLibraryPane(snap appcore.Snapshot, th uiTheme) layout.Widge
 
 func settingsHomeSectionLabel(id string) string {
 	switch id {
-	case "upNext":
-		return i18n.T("Up Next")
 	case "recentlyPlayed":
 		return i18n.T("Recently Played")
 	case "recentlyAdded":
@@ -1981,9 +1972,7 @@ func (u *UI) drawSettingsGenrePickerOverlay(gtx layout.Context, snap appcore.Sna
 							u.drawTextRow(ig, image.Rect(10, 0, r.Dx()-10, r.Dy()), v, textOptions{size: 14, color: colText})
 							return layout.Dimensions{Size: r.Size()}
 						}, func(ig layout.Context, sz image.Point, c *clickArea) {
-							if c.hovered {
-								fillRRect(ig, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-							}
+							fillHoverRRect(ig, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 						})
 						if cc.clicked {
 							next := snap.Cfg.MixPreferences
@@ -2176,8 +2165,8 @@ func (u *UI) settingsAppearancePane(snap appcore.Snapshot, th uiTheme) layout.Wi
 					fillRRect(ig, inner, inner.Dx()/2, swatch)
 					if active {
 						strokeRRect(ig, image.Rect(1, 1, size.X-1, size.Y-1), size.X/2-1, 2, colText)
-					} else if c.hovered {
-						strokeRRect(ig, image.Rect(2, 2, size.X-2, size.Y-2), size.X/2-2, 1.5, whiteA(0x66))
+					} else if t := c.hoverT(); t > 0.001 {
+						strokeRRect(ig, image.Rect(2, 2, size.X-2, size.Y-2), size.X/2-2, 1.5, fadeAlpha(whiteA(0x66), t))
 					}
 					// subtle inner highlight
 					strokeRRect(ig, image.Rect(5, 5, size.X-5, size.Y-5), inner.Dx()/2, 1, whiteA(0x24))

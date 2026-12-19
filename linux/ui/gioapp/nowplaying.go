@@ -155,6 +155,7 @@ func (u *UI) measureTextExtent(gtx layout.Context, txt string, width int, opt te
 func (u *UI) rightClickArea(gtx layout.Context, key string, r image.Rectangle, fn func()) {
 	c := u.clickState(key)
 	c.update(gtx)
+	c.frame = u.frameID
 	area := clip.Rect(image.Rectangle{Max: r.Size()}).Push(gtx.Ops)
 	event.Op(gtx.Ops, c)
 	area.Pop()
@@ -385,13 +386,9 @@ func (u *UI) drawNowPlayingReload(gtx layout.Context, th uiTheme, W, H int) {
 	if pillW <= 0 || pillH <= 0 {
 		return
 	}
-	hovered := u.clickState("np:reload").hovered
-	bgA := uint8(0x1A)
-	fg := whiteA(0x99)
-	if hovered {
-		bgA = 0x2C
-		fg = whiteA(0xCC)
-	}
+	t := u.clickState("np:reload").hoverT()
+	bgA := lerpByte(0x1A, 0x2C, t)
+	fg := whiteA(lerpByte(0x99, 0xCC, t))
 	withRect(gtx, image.Rect(x, y, x+pillW, y+pillH), func(g layout.Context) layout.Dimensions {
 		_, c := u.clickable(g, "np:reload", func(ig layout.Context) layout.Dimensions {
 			icY := (pillH - iconSize) / 2

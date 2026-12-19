@@ -59,6 +59,7 @@ func (a *App) Logout() {
 	a.seekStarted = time.Time{}
 	a.seekGraceUntil = time.Time{}
 	a.scrobbleSubmitted = false
+	a.nowPlayingSubmitted = false
 	a.queue = playback.NewQueue()
 	a.refreshQueueLocked()
 

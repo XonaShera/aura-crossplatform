@@ -12,9 +12,12 @@ import (
 	"github.com/adrbn/aura/linux/internal/subsonic"
 	"github.com/adrbn/aura/linux/ui/i18n"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 )
@@ -358,9 +361,7 @@ func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size 
 		}
 		return layout.Dimensions{Size: inbox}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		if c.hovered {
-			fillRRect(g, image.Rectangle{Max: sz}, minInt(sz.X, sz.Y)/2, whiteA(0x14))
-		}
+		fillHoverRRect(g, image.Rectangle{Max: sz}, minInt(sz.X, sz.Y)/2, whiteA(0x14), c.hoverT())
 	})
 	if c.clicked && song.ID != "" {
 		u.core.ToggleFavorite(song)
@@ -383,10 +384,14 @@ func (u *UI) openTrackMenu(song subsonic.Song) {
 }
 
 func trackColumns(gtx layout.Context, W int) (artistX, ratingX, timeX int) {
+	return trackColumnsWithTrailing(gtx, W, 0)
+}
+
+func trackColumnsWithTrailing(gtx layout.Context, W, trailing int) (artistX, ratingX, timeX int) {
 	timeW := gtx.Dp(unit.Dp(52))
 	ratingW := gtx.Dp(unit.Dp(92))
 	artistW := gtx.Dp(unit.Dp(200))
-	timeX = W - timeW
+	timeX = W - trailing - timeW
 	ratingX = timeX - ratingW
 	artistX = ratingX - artistW
 	if artistX < gtx.Dp(unit.Dp(250)) {
@@ -420,23 +425,145 @@ func (u *UI) songList(gtx layout.Context, keyPrefix string, songs []subsonic.Son
 	return layout.Dimensions{Size: image.Pt(W, totalH)}
 }
 
+func trackPlayButtonSize(gtx layout.Context, rowH int) int {
+	size := minInt(gtx.Dp(unit.Dp(27)), maxInt(18, rowH-gtx.Dp(unit.Dp(10))))
+	if size < 18 {
+		size = 18
+	}
+	return size
+}
+
+func coverPlayButtonSize(cover int) int {
+	size := cover * 32 / 100
+	if size < 28 {
+		size = 28
+	}
+	if size > 46 {
+		size = 46
+	}
+	return size
+}
+
+func playButtonIconSize(size int) int {
+	switch {
+	case size >= 42:
+		return 18
+	case size >= 32:
+		return 16
+	default:
+		return 14
+	}
+}
+
+func coverPlayButtonRect(r image.Rectangle, coverSize int) image.Rectangle {
+	if r.Dx() <= 0 || r.Dy() <= 0 {
+		return image.Rectangle{}
+	}
+	bs := coverPlayButtonSize(coverSize)
+	if maxSize := minInt(r.Dx(), r.Dy()); bs > maxSize {
+		bs = maxSize
+	}
+	x := r.Min.X + (r.Dx()-bs)/2
+	y := r.Min.Y + (r.Dy()-bs)/2
+	return image.Rect(x, y, x+bs, y+bs)
+}
+
+// circlePlayButton draws the shared round accent play action at rect. Its nested
+// click state lets parent cards ignore the same click and keep their own action.
+func (u *UI) circlePlayButton(gtx layout.Context, key string, rect image.Rectangle, th uiTheme, disabled bool, onClick func()) bool {
+	return u.circlePlayButtonScaled(gtx, key, rect, th, disabled, 1, 1, onClick)
+}
+
+func (u *UI) circlePlayButtonScaled(gtx layout.Context, key string, rect image.Rectangle, th uiTheme, disabled bool, alpha, scale float32, onClick func()) bool {
+	size := minInt(rect.Dx(), rect.Dy())
+	if size <= 0 {
+		return false
+	}
+	alpha = clampF(alpha, 0, 1)
+	if alpha <= 0.001 {
+		return false
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	clicked := false
+	withRect(gtx, image.Rect(rect.Min.X, rect.Min.Y, rect.Min.X+size, rect.Min.Y+size), func(g layout.Context) layout.Dimensions {
+		var stack paint.OpacityStack
+		opaque := alpha >= 0.999
+		if !opaque {
+			stack = paint.PushOpacity(g.Ops, alpha)
+		}
+		center := f32.Pt(float32(size)/2, float32(size)/2)
+		tr := op.Affine(f32.Affine2D{}.Scale(center, f32.Pt(scale, scale))).Push(g.Ops)
+		_, c := u.button(g, key, buttonSpec{
+			Icon:     "play",
+			IconSize: playButtonIconSize(size),
+			W:        size,
+			H:        size,
+			Accent:   true,
+			Round:    true,
+			Disabled: disabled,
+		}, th, onClick)
+		if c.clicked {
+			clicked = true
+		}
+		tr.Pop()
+		if !opaque {
+			stack.Pop()
+		}
+		return layout.Dimensions{Size: image.Pt(size, size)}
+	})
+	return clicked
+}
+
+// coverPlayOverlay draws the hover play button centered on a cover rectangle.
+// hover is the eased cover hover progress, used to fade and gently scale the
+// button in and out. It returns true when the nested button itself was clicked,
+// so the parent card can suppress its navigation click.
+func (u *UI) coverPlayOverlay(gtx layout.Context, key string, r image.Rectangle, coverSize int, th uiTheme, disabled bool, hover float32, onPlay func()) bool {
+	if hover <= 0.001 || onPlay == nil {
+		return false
+	}
+	rect := coverPlayButtonRect(r, coverSize)
+	if rect.Empty() {
+		return false
+	}
+	scale := 0.86 + 0.14*clampF(hover, 0, 1)
+	return u.circlePlayButtonScaled(gtx, key, rect, th, disabled, hover, scale, onPlay)
+}
+
+type trackRowPlay struct {
+	Key     string
+	OnClick func()
+}
+
 func (u *UI) trackRow(rg layout.Context, key string, song subsonic.Song, number int, th uiTheme, snap appcore.Snapshot, onActivate func()) {
 	u.trackRowEx(rg, key, song, number, th, snap, onActivate, false)
 }
 
 func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, number int, th uiTheme, snap appcore.Snapshot, onActivate func(), showCover bool) {
+	u.trackRowExWithPlay(rg, key, song, number, th, snap, onActivate, showCover, nil)
+}
+
+func (u *UI) trackRowExWithPlay(rg layout.Context, key string, song subsonic.Song, number int, th uiTheme, snap appcore.Snapshot, onActivate func(), showCover bool, play *trackRowPlay) {
 	W := rg.Constraints.Max.X
 	H := rg.Constraints.Max.Y
 	current := snap.CurrentSong != nil && snap.CurrentSong.ID == song.ID
 	downloaded := song.ID != "" && snap.DownloadedSongIDs[song.ID]
-	artistX, ratingX, timeX := trackColumns(rg, W)
+	trailing := 0
+	playBtnSize := 0
+	if play != nil {
+		playBtnSize = trackPlayButtonSize(rg, H)
+		trailing = playBtnSize + rg.Dp(unit.Dp(12))
+	}
+	artistX, ratingX, timeX := trackColumnsWithTrailing(rg, W, trailing)
 	rating := song.UserRating
 	if v, ok := snap.Ratings[song.ID]; ok {
 		rating = v
 	}
 	nestedClick := false
 	_, c := u.clickable(rg, key, func(g layout.Context) layout.Dimensions {
-		hovered := u.clickState(key).hovered
+		hover := u.clickState(key).hoverT()
 
 		// favourite heart, small and quiet before the track number
 		heartBox := g.Dp(unit.Dp(20))
@@ -502,8 +629,8 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 					for s := 1; s <= 5; s++ {
 						if s <= rating {
 							drawStar(sg, image.Pt(starStep*(s-1)+starStep/2, rh/2), sg.Dp(unit.Dp(5)), th.accent)
-						} else if hovered {
-							drawStar(sg, image.Pt(starStep*(s-1)+starStep/2, rh/2), sg.Dp(unit.Dp(5)), whiteA(0x55))
+						} else if hover > 0.001 {
+							drawStar(sg, image.Pt(starStep*(s-1)+starStep/2, rh/2), sg.Dp(unit.Dp(5)), fadeAlpha(whiteA(0x55), hover))
 						}
 					}
 					return layout.Dimensions{Size: image.Pt(rw, rh)}
@@ -534,12 +661,21 @@ func (u *UI) trackRowEx(rg layout.Context, key string, song subsonic.Song, numbe
 		}
 
 		// duration
-		u.drawTextRow(g, image.Rect(timeX, 0, W, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
+		durationRight := W - trailing
+		if durationRight < timeX {
+			durationRight = W
+		}
+		u.drawTextRow(g, image.Rect(timeX, 0, durationRight, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
+		if play != nil && playBtnSize > 0 {
+			margin := g.Dp(unit.Dp(6))
+			btnRect := image.Rect(W-margin-playBtnSize, (H-playBtnSize)/2, W-margin, (H+playBtnSize)/2)
+			if u.circlePlayButton(g, play.Key, btnRect, th, false, play.OnClick) {
+				nestedClick = true
+			}
+		}
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		if c.hovered {
-			fillRRect(g, image.Rectangle{Max: sz}, 6, whiteA(0x0C))
-		}
+		fillHoverRRect(g, image.Rectangle{Max: sz}, 6, whiteA(0x0C), c.hoverT())
 		fillRect(g, image.Rect(0, sz.Y-1, sz.X, sz.Y), whiteA(0x08))
 	})
 	if c.rightClicked {
@@ -585,14 +721,20 @@ func (u *UI) albumGrid(gtx layout.Context, keyPrefix string, albums []subsonic.A
 		withRect(gtx, image.Rect(x, y, x+cover, y+cardH), func(cg layout.Context) layout.Dimensions {
 			key := fmt.Sprintf("%s:album:%d:%s", keyPrefix, idx, al.ID)
 			nestedArtist := false
+			nestedPlay := false
 			_, c := u.clickable(cg, key, func(g layout.Context) layout.Dimensions {
-				hovered := u.clickState(key).hovered
+				hover := u.clickState(key).hoverT()
 				coverRect := image.Rect(0, 0, cover, cover)
 				shadowRRect(g, coverRect, gtx.Dp(unit.Dp(8)), gtx.Dp(unit.Dp(4)), 90)
 				withRect(g, coverRect, func(gg layout.Context) layout.Dimensions {
-					u.drawCover(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), cover, gtx.Dp(unit.Dp(8)))
+					u.drawCoverState(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), cover, gtx.Dp(unit.Dp(8)), hover)
 					return layout.Dimensions{Size: image.Pt(cover, cover)}
 				})
+				if u.coverPlayOverlay(g, key+":play", coverRect, cover, th, false, hover, func() {
+					u.core.PlayAlbumByID(al.ID)
+				}) {
+					nestedPlay = true
+				}
 				title := al.Name
 				if title == "" {
 					title = i18n.T("Unknown album")
@@ -603,10 +745,9 @@ func (u *UI) albumGrid(gtx layout.Context, keyPrefix string, albums []subsonic.A
 				if u.drawArtistLine(g, key+":artists", u.resolvedArtistRefs(al.Artist, al.ArtistID, al.Artists, snap), artistRect, 14, colTextDim, th.accent) {
 					nestedArtist = true
 				}
-				_ = hovered
 				return layout.Dimensions{Size: image.Pt(cover, cardH)}
 			}, nil)
-			if c.clicked && !nestedArtist {
+			if c.clicked && !nestedArtist && !nestedPlay {
 				u.core.OpenAlbum(al)
 			}
 			return layout.Dimensions{Size: image.Pt(cover, cardH)}
@@ -689,12 +830,21 @@ func (u *UI) recentFlow(gtx layout.Context, keyPrefix string, albums []subsonic.
 		x := (i % cols) * (cardW + gapX)
 		y := (i / cols) * (cardH + gapY)
 		withRect(gtx, image.Rect(x, y, x+cardW, y+cardH), func(cg layout.Context) layout.Dimensions {
-			_, c := u.clickable(cg, fmt.Sprintf("%s:recent:%d:%s", keyPrefix, idx, al.ID), func(g layout.Context) layout.Dimensions {
+			cardKey := fmt.Sprintf("%s:recent:%d:%s", keyPrefix, idx, al.ID)
+			nestedPlay := false
+			_, c := u.clickable(cg, cardKey, func(g layout.Context) layout.Dimensions {
+				hover := u.clickState(cardKey).hoverT()
 				coverSize := gtxDp(g, 76)
-				withRect(g, image.Rect(8, 8, 8+coverSize, 8+coverSize), func(gg layout.Context) layout.Dimensions {
-					u.drawCover(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), coverSize, gtxDp(g, 10))
+				coverRect := image.Rect(8, 8, 8+coverSize, 8+coverSize)
+				withRect(g, coverRect, func(gg layout.Context) layout.Dimensions {
+					u.drawCoverState(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), coverSize, gtxDp(g, 10), hover)
 					return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
 				})
+				if u.coverPlayOverlay(g, cardKey+":play", coverRect, coverSize, th, false, hover, func() {
+					u.core.PlayAlbumByID(al.ID)
+				}) {
+					nestedPlay = true
+				}
 				title := al.Name
 				if title == "" {
 					title = i18n.T("Unknown album")
@@ -708,15 +858,14 @@ func (u *UI) recentFlow(gtx layout.Context, keyPrefix string, albums []subsonic.
 				return layout.Dimensions{Size: image.Pt(cardW, cardH)}
 			}, func(g layout.Context, sz image.Point, c *clickArea) {
 				top, bot := color.NRGBA{R: 0x22, G: 0x20, B: 0x29, A: 0xC8}, color.NRGBA{R: 0x15, G: 0x14, B: 0x1A, A: 0xD8}
-				if c.hovered {
-					top = lerpN(top, colText, 0.08)
-					bot = lerpN(bot, colText, 0.05)
-				}
+				t := c.hoverT()
+				top = hoverMix(top, colText, 0.08*t)
+				bot = hoverMix(bot, colText, 0.05*t)
 				gradientRRect(g, image.Rectangle{Max: sz}, 14, top, bot)
 				strokeRRect(g, image.Rect(0, 0, sz.X-1, sz.Y-1), 14, 1, colGlassHi)
 				strokeRRect(g, image.Rect(0, 0, sz.X-1, sz.Y-1), 14, 1, colGlassEdge)
 			})
-			if c.clicked {
+			if c.clicked && !nestedPlay {
 				u.core.OpenAlbum(al)
 			}
 			return layout.Dimensions{Size: image.Pt(cardW, cardH)}
@@ -918,15 +1067,23 @@ func (u *UI) homeQuickPicks(gtx layout.Context, keyPrefix string, albums []subso
 		withRect(gtx, image.Rect(x, y, x+cardW, y+cardH), func(cg layout.Context) layout.Dimensions {
 			quickKey := fmt.Sprintf("%s:quick:%d:%s", keyPrefix, idx, al.ID)
 			nestedArtist := false
+			nestedPlay := false
 			_, c := u.clickable(cg, quickKey, func(g layout.Context) layout.Dimensions {
+				hover := u.clickState(quickKey).hoverT()
 				cover := gtxDp(g, 70)
+				coverRect := image.Rect(0, 0, cover, cover)
 				// Clip the whole tile to its rounded rect so the square cover inherits the corners.
 				round := clip.UniformRRect(image.Rect(0, 0, cardW, cardH), gtx.Dp(unit.Dp(9)))
 				area := round.Push(g.Ops)
-				withRect(g, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
-					u.drawCover(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), cover, 0)
+				withRect(g, coverRect, func(gg layout.Context) layout.Dimensions {
+					u.drawCoverState(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), cover, 0, hover)
 					return layout.Dimensions{Size: image.Pt(cover, cover)}
 				})
+				if u.coverPlayOverlay(g, quickKey+":play", coverRect, cover, th, false, hover, func() {
+					u.core.PlayAlbumByID(al.ID)
+				}) {
+					nestedPlay = true
+				}
 				title := al.Name
 				if title == "" {
 					title = i18n.T("Unknown album")
@@ -940,13 +1097,10 @@ func (u *UI) homeQuickPicks(gtx layout.Context, keyPrefix string, albums []subso
 				area.Pop()
 				return layout.Dimensions{Size: image.Pt(cardW, cardH)}
 			}, func(g layout.Context, sz image.Point, c *clickArea) {
-				a := uint8(0x12)
-				if c.hovered {
-					a = 0x1E
-				}
+				a := lerpByte(0x12, 0x1E, c.hoverT())
 				fillRRect(g, image.Rectangle{Max: sz}, gtx.Dp(unit.Dp(9)), surfaceA(a))
 			})
-			if c.clicked && !nestedArtist {
+			if c.clicked && !nestedArtist && !nestedPlay {
 				u.core.OpenAlbum(al)
 			}
 			return layout.Dimensions{Size: image.Pt(cardW, cardH)}
@@ -969,13 +1123,20 @@ func (u *UI) homeShelfCard(gtx layout.Context, key string, album subsonic.Album,
 	H := gtx.Constraints.Max.Y
 	al := album
 	nestedArtist := false
+	nestedPlay := false
 	_, c := u.clickable(gtx, key, func(g layout.Context) layout.Dimensions {
+		hover := u.clickState(key).hoverT()
 		cover := image.Rect(0, 0, coverSize, coverSize)
 		shadowRRect(g, cover, gtx.Dp(unit.Dp(10)), gtx.Dp(unit.Dp(5)), 120)
 		withRect(g, cover, func(cg layout.Context) layout.Dimensions {
-			u.drawCover(cg, al.Name, al.ID, appcore.CoverIDForAlbum(al), coverSize, gtx.Dp(unit.Dp(10)))
+			u.drawCoverState(cg, al.Name, al.ID, appcore.CoverIDForAlbum(al), coverSize, gtx.Dp(unit.Dp(10)), hover)
 			return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
 		})
+		if u.coverPlayOverlay(g, key+":play", cover, coverSize, th, false, hover, func() {
+			u.core.PlayAlbumByID(al.ID)
+		}) {
+			nestedPlay = true
+		}
 		title := al.Name
 		if title == "" {
 			title = i18n.T("Unknown album")
@@ -989,7 +1150,7 @@ func (u *UI) homeShelfCard(gtx layout.Context, key string, album subsonic.Album,
 		}
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, nil)
-	if c.clicked && !nestedArtist {
+	if c.clicked && !nestedArtist && !nestedPlay {
 		u.core.OpenAlbum(al)
 	}
 }
@@ -1114,16 +1275,24 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 				withRect(g, image.Rect(x, 0, x+cover, cardH), func(ig layout.Context) layout.Dimensions {
 					cardKey := fmt.Sprintf("%s:card:%d:%s", keyPrefix, i, sg.ID)
 					nestedArtist := false
+					nestedPlay := false
 					_, c := u.clickable(ig, cardKey, func(cg layout.Context) layout.Dimensions {
+						hover := u.clickState(cardKey).hoverT()
 						shadowRRect(cg, image.Rect(0, 0, cover, cover), gtx.Dp(unit.Dp(9)), gtx.Dp(unit.Dp(4)), 90)
 						coverKey := sg.AlbumID
 						if coverKey == "" {
 							coverKey = sg.ID
 						}
-						withRect(cg, image.Rect(0, 0, cover, cover), func(gg layout.Context) layout.Dimensions {
-							u.drawCover(gg, sg.Title, coverKey, appcore.CoverIDForSong(sg), cover, gtx.Dp(unit.Dp(9)))
+						coverRect := image.Rect(0, 0, cover, cover)
+						withRect(cg, coverRect, func(gg layout.Context) layout.Dimensions {
+							u.drawCoverState(gg, sg.Title, coverKey, appcore.CoverIDForSong(sg), cover, gtx.Dp(unit.Dp(9)), hover)
 							return layout.Dimensions{Size: image.Pt(cover, cover)}
 						})
+						if u.coverPlayOverlay(cg, cardKey+":play", coverRect, cover, th, sg.ID == "", hover, func() {
+							u.core.PlayList(songs, i, false)
+						}) {
+							nestedPlay = true
+						}
 						title := sg.Title
 						if title == "" {
 							title = i18n.T("Unknown title")
@@ -1136,7 +1305,7 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 						}
 						return layout.Dimensions{Size: image.Pt(cover, cardH)}
 					}, nil)
-					if c.clicked && !nestedArtist && onPlay != nil {
+					if c.clicked && !nestedArtist && !nestedPlay && onPlay != nil {
 						onPlay(i)
 					}
 					return layout.Dimensions{Size: image.Pt(cover, cardH)}
@@ -1161,8 +1330,13 @@ func (u *UI) homeWrappedCard(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			_, c := u.clickable(cg, "home:wrapped-card", func(g layout.Context) layout.Dimensions {
 				cover := gtxDp(g, 64)
 				withRect(g, image.Rect(14, (H-cover)/2, 14+cover, (H+cover)/2), func(gg layout.Context) layout.Dimensions {
-					top, bot := coverColors("wrapped")
-					gradientRRect(gg, image.Rect(0, 0, cover, cover), 10, top, bot)
+					radius := 10
+					if e := u.images.embeddedAsset("appicon/aura_256.png"); e != nil {
+						u.paintCoverImage(gg, e, image.Rect(0, 0, cover, cover), radius, cover)
+					} else {
+						top, bot := coverColors("wrapped")
+						gradientRRect(gg, image.Rect(0, 0, cover, cover), radius, top, bot)
+					}
 					return layout.Dimensions{Size: image.Pt(cover, cover)}
 				})
 				u.drawTextRow(g, image.Rect(14+cover+16, 20, W-58, 48), i18n.Tf("Your %d Wrapped", year), textOptions{size: 18, color: colText, bold: true})
@@ -1171,9 +1345,7 @@ func (u *UI) homeWrappedCard(snap appcore.Snapshot, th uiTheme) layout.Widget {
 				return layout.Dimensions{Size: image.Pt(W, H)}
 			}, func(g layout.Context, sz image.Point, c *clickArea) {
 				glassPanel(g, image.Rectangle{Max: sz}, 14)
-				if c.hovered {
-					fillRRect(g, image.Rectangle{Max: sz}, 14, whiteA(0x0A))
-				}
+				fillHoverRRect(g, image.Rectangle{Max: sz}, 14, whiteA(0x0A), c.hoverT())
 			})
 			if c.clicked {
 				u.core.SelectRoute("wrapped")
@@ -1205,24 +1377,6 @@ func (u *UI) homeSectionWidget(id string, snap appcore.Snapshot, th uiTheme) lay
 			return nil
 		}
 		return u.homeShelfWidget(i18n.T("Recently added"), "home:newest", snap.Home.Newest, th, snap, true)
-	case "upNext":
-		if len(snap.Queue) == 0 {
-			return nil
-		}
-		start := snap.QueuePos + 1
-		if start < 0 {
-			start = 0
-		}
-		if start >= len(snap.Queue) {
-			return nil
-		}
-		songs := snap.Queue[start:]
-		if len(songs) > 12 {
-			songs = songs[:12]
-		}
-		return u.homeSongShelfWidget(i18n.T("Up Next"), "home:upnext", songs, th, snap, func(i int) {
-			u.core.QueuePlayAt(start + i)
-		}, true)
 	case "recentlyPlayed":
 		if len(snap.Home.Recent) == 0 {
 			return nil
@@ -1280,7 +1434,7 @@ func (u *UI) homeBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	}
 	order := cfg.HomeSectionOrder
 	if len(order) == 0 {
-		order = []string{"favoriteArtists", "favoriteSongs", "recentlyAdded", "upNext", "recentlyPlayed", "frequentlyPlayed", "randomAlbums"}
+		order = []string{"favoriteArtists", "favoriteSongs", "recentlyAdded", "recentlyPlayed", "frequentlyPlayed", "randomAlbums"}
 	}
 	added := 0
 	for _, id := range order {
@@ -1512,9 +1666,7 @@ func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 						u.drawTextRow(g, image.Rect(8, 0, W-8, rowH), name, textOptions{size: 14, color: colText})
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x0A))
-						}
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x0A), c.hoverT())
 					})
 					if c.clicked {
 						u.core.OpenArtist(ar)
@@ -1566,13 +1718,21 @@ func (u *UI) playlistGrid(gtx layout.Context, keyPrefix string, playlists []subs
 		x := (i % cols) * (cover + gap)
 		y := (i / cols) * (cardH + gap)
 		withRect(gtx, image.Rect(x, y, x+cover, y+cardH), func(cg layout.Context) layout.Dimensions {
-			_, c := u.clickable(cg, fmt.Sprintf("%s:playlist:%d:%s", keyPrefix, idx, pl.ID), func(g layout.Context) layout.Dimensions {
+			cardKey := fmt.Sprintf("%s:playlist:%d:%s", keyPrefix, idx, pl.ID)
+			nestedPlay := false
+			_, c := u.clickable(cg, cardKey, func(g layout.Context) layout.Dimensions {
+				hover := u.clickState(cardKey).hoverT()
 				coverRect := image.Rect(0, 0, cover, cover)
 				shadowRRect(g, coverRect, gtx.Dp(unit.Dp(8)), gtx.Dp(unit.Dp(4)), 90)
 				withRect(g, coverRect, func(gg layout.Context) layout.Dimensions {
-					u.drawCover(gg, pl.Name, pl.ID, pl.CoverArt, cover, gtx.Dp(unit.Dp(8)))
+					u.drawCoverState(gg, pl.Name, pl.ID, pl.CoverArt, cover, gtx.Dp(unit.Dp(8)), hover)
 					return layout.Dimensions{Size: image.Pt(cover, cover)}
 				})
+				if u.coverPlayOverlay(g, cardKey+":play", coverRect, cover, th, pl.SongCount == 0, hover, func() {
+					u.core.PlayPlaylistByID(pl.ID)
+				}) {
+					nestedPlay = true
+				}
 				name := pl.Name
 				if name == "" {
 					name = i18n.T("Playlist")
@@ -1582,7 +1742,7 @@ func (u *UI) playlistGrid(gtx layout.Context, keyPrefix string, playlists []subs
 				u.drawTextRow(g, image.Rect(0, ty+gtx.Sp(15)+gtx.Dp(unit.Dp(5)), cover, cardH), i18n.NSongs(pl.SongCount), textOptions{size: 14, color: colTextDim})
 				return layout.Dimensions{Size: image.Pt(cover, cardH)}
 			}, nil)
-			if c.clicked {
+			if c.clicked && !nestedPlay {
 				u.core.OpenPlaylist(pl)
 			}
 			return layout.Dimensions{Size: image.Pt(cover, cardH)}
@@ -1668,20 +1828,38 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 				ar := artist
 				y := i * rowH
 				withRect(gtx, image.Rect(0, y, W, y+rowH), func(rg layout.Context) layout.Dimensions {
-					_, c := u.clickable(rg, fmt.Sprintf("search-artist:%d:%s", i, ar.ID), func(g layout.Context) layout.Dimensions {
+					rowKey := fmt.Sprintf("search-artist:%d:%s", i, ar.ID)
+					nestedPlay := false
+					_, c := u.clickable(rg, rowKey, func(g layout.Context) layout.Dimensions {
 						name := ar.Name
 						if name == "" {
 							name = i18n.T("Unknown artist")
 						}
-						u.drawTextRow(g, image.Rect(10, 0, W-90, rowH), name, textOptions{size: 14, color: colText})
-						u.drawTextRow(g, image.Rect(W-86, 0, W-10, rowH), i18n.T("Artist"), textOptions{size: 12, color: colMuted, align: text.End})
+						btnSize := minInt(g.Dp(unit.Dp(30)), maxInt(20, rowH-g.Dp(unit.Dp(8))))
+						btnX := W - g.Dp(unit.Dp(8)) - btnSize
+						nameRight := btnX - g.Dp(unit.Dp(10))
+						if W >= g.Dp(unit.Dp(390)) {
+							labelW := g.Dp(unit.Dp(58))
+							labelRight := btnX - g.Dp(unit.Dp(8))
+							labelLeft := labelRight - labelW
+							u.drawTextRow(g, image.Rect(labelLeft, 0, labelRight, rowH), i18n.T("Artist"), textOptions{size: 12, color: colMuted, align: text.End})
+							nameRight = labelLeft - g.Dp(unit.Dp(8))
+						}
+						if nameRight < 10+g.Dp(unit.Dp(24)) {
+							nameRight = maxInt(10+g.Dp(unit.Dp(24)), btnX-g.Dp(unit.Dp(8)))
+						}
+						u.drawTextRow(g, image.Rect(10, 0, nameRight, rowH), name, textOptions{size: 14, color: colText})
+						btnRect := image.Rect(btnX, (rowH-btnSize)/2, btnX+btnSize, (rowH+btnSize)/2)
+						if u.circlePlayButton(g, rowKey+":play", btnRect, th, false, func() {
+							u.core.PlayArtistSongs(ar)
+						}) {
+							nestedPlay = true
+						}
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x0A))
-						}
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x0A), c.hoverT())
 					})
-					if c.clicked {
+					if c.clicked && !nestedPlay {
 						u.core.OpenArtist(ar)
 					}
 					return layout.Dimensions{Size: image.Pt(W, rowH)}
@@ -1700,7 +1878,9 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 				al := album
 				y := i * rowH
 				withRect(gtx, image.Rect(0, y, W, y+rowH), func(rg layout.Context) layout.Dimensions {
-					_, c := u.clickable(rg, fmt.Sprintf("search-album:%d:%s", i, al.ID), func(g layout.Context) layout.Dimensions {
+					rowKey := fmt.Sprintf("search-album:%d:%s", i, al.ID)
+					nestedPlay := false
+					_, c := u.clickable(rg, rowKey, func(g layout.Context) layout.Dimensions {
 						coverSize := gtxDp(g, 44)
 						withRect(g, image.Rect(10, (rowH-coverSize)/2, 10+coverSize, (rowH+coverSize)/2), func(gg layout.Context) layout.Dimensions {
 							u.drawCover(gg, al.Name, al.ID, appcore.CoverIDForAlbum(al), coverSize, gtxDp(g, 8))
@@ -1714,16 +1894,33 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 						if artist == "" {
 							artist = i18n.T("Unknown artist")
 						}
-						u.drawTextRow(g, image.Rect(10+coverSize+12, 10, W-86, 30), title, textOptions{size: 14, color: colText})
-						u.drawTextRow(g, image.Rect(10+coverSize+12, 30, W-86, 48), artist, textOptions{size: 12, color: colMuted})
-						u.drawTextRow(g, image.Rect(W-80, 0, W-10, rowH), i18n.T("Album"), textOptions{size: 12, color: colMuted, align: text.End})
+						btnSize := minInt(g.Dp(unit.Dp(32)), maxInt(22, rowH-g.Dp(unit.Dp(14))))
+						btnX := W - g.Dp(unit.Dp(8)) - btnSize
+						textX := 10 + coverSize + 12
+						textRight := btnX - g.Dp(unit.Dp(10))
+						if W >= g.Dp(unit.Dp(420)) {
+							labelW := g.Dp(unit.Dp(64))
+							labelRight := btnX - g.Dp(unit.Dp(8))
+							labelLeft := labelRight - labelW
+							u.drawTextRow(g, image.Rect(labelLeft, 0, labelRight, rowH), i18n.T("Album"), textOptions{size: 12, color: colMuted, align: text.End})
+							textRight = labelLeft - g.Dp(unit.Dp(8))
+						}
+						if textRight < textX+g.Dp(unit.Dp(24)) {
+							textRight = maxInt(textX+g.Dp(unit.Dp(24)), btnX-g.Dp(unit.Dp(8)))
+						}
+						u.drawTextRow(g, image.Rect(textX, 10, textRight, 30), title, textOptions{size: 14, color: colText})
+						u.drawTextRow(g, image.Rect(textX, 30, textRight, 48), artist, textOptions{size: 12, color: colMuted})
+						btnRect := image.Rect(btnX, (rowH-btnSize)/2, btnX+btnSize, (rowH+btnSize)/2)
+						if u.circlePlayButton(g, rowKey+":play", btnRect, th, false, func() {
+							u.core.PlayAlbumByID(al.ID)
+						}) {
+							nestedPlay = true
+						}
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(g, image.Rectangle{Max: sz}, 9, whiteA(0x0A))
-						}
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 9, whiteA(0x0A), c.hoverT())
 					})
-					if c.clicked {
+					if c.clicked && !nestedPlay {
 						u.core.OpenAlbum(al)
 					}
 					return layout.Dimensions{Size: image.Pt(W, rowH)}
@@ -1734,8 +1931,10 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	}
 	if len(res.Songs) > 0 {
 		songs := res.Songs
-		children = append(children, u.sectionTitle(i18n.T("Songs")), u.songTableWidget("search-songs:"+q, songs, false, th, snap, func(i int) {
+		children = append(children, u.sectionTitle(i18n.T("Songs")), u.songTableWidgetWithPlay("search-songs:"+q, songs, false, th, snap, func(i int) {
 			u.core.OpenSong(songs[i])
+		}, func(i int) {
+			u.core.PlayList(songs, i, false)
 		}))
 	}
 	return u.vstack(10, children...)
@@ -1917,10 +2116,7 @@ func (u *UI) drawArtistLine(gtx layout.Context, keyPrefix string, refs []subsoni
 			key := fmt.Sprintf("artistlink:%s:%d", keyPrefix, i)
 			withRect(gtx, segR, func(tg layout.Context) layout.Dimensions {
 				_, ac := u.clickable(tg, key, func(ig layout.Context) layout.Dimensions {
-					col := base
-					if u.clickState(key).hovered {
-						col = hover
-					}
+					col := hoverMix(base, hover, u.clickState(key).hoverT())
 					u.drawTextRow(ig, image.Rect(0, 0, segR.Dx(), segR.Dy()), ref.Name, textOptions{size: unit.Sp(size), color: col, truncate: truncated})
 					return layout.Dimensions{Size: segR.Size()}
 				}, nil)
@@ -2003,10 +2199,7 @@ func (u *UI) artistMetaWidget(artists []subsonic.ArtistRef, rest string, th uiTh
 				key := fmt.Sprintf("artistmeta:%d:%s", i, sg.id)
 				withRect(gtx, r, func(tg layout.Context) layout.Dimensions {
 					_, c := u.clickable(tg, key, func(ig layout.Context) layout.Dimensions {
-						col := colTextDim
-						if u.clickState(key).hovered {
-							col = th.accent
-						}
+						col := hoverMix(colTextDim, th.accent, u.clickState(key).hoverT())
 						u.drawTextRow(ig, image.Rect(0, 0, r.Dx(), r.Dy()), sg.text, textOptions{size: 16, color: col})
 						return layout.Dimensions{Size: r.Size()}
 					}, nil)
@@ -2174,10 +2367,14 @@ func (u *UI) trackHead(gtx layout.Context) layout.Dimensions {
 }
 
 func (u *UI) trackHeadStyled(gtx layout.Context, showTrackNumber bool) layout.Dimensions {
+	return u.trackHeadStyledTrailing(gtx, showTrackNumber, 0)
+}
+
+func (u *UI) trackHeadStyledTrailing(gtx layout.Context, showTrackNumber bool, trailing int) layout.Dimensions {
 	W := gtx.Constraints.Max.X
 	H := gtx.Dp(unit.Dp(38))
 	gtx.Constraints.Min.X = W
-	artistX, ratingX, timeX := trackColumns(gtx, W)
+	artistX, ratingX, timeX := trackColumnsWithTrailing(gtx, W, trailing)
 	fillRect(gtx, image.Rect(0, 0, W, 1), whiteA(0x14))
 	fillRect(gtx, image.Rect(0, H-1, W, H), whiteA(0x14))
 	if showTrackNumber {
@@ -2186,20 +2383,32 @@ func (u *UI) trackHeadStyled(gtx layout.Context, showTrackNumber bool) layout.Di
 	u.drawTextRow(gtx, image.Rect(gtx.Dp(unit.Dp(60)), 0, artistX, H), i18n.T("Title"), textOptions{size: 13, color: colTextDim, bold: true})
 	u.drawTextRow(gtx, image.Rect(artistX, 0, ratingX, H), i18n.T("Artist"), textOptions{size: 13, color: colTextDim, bold: true})
 	u.drawTextRow(gtx, image.Rect(ratingX, 0, timeX, H), "Rating", textOptions{size: 13, color: colTextDim, bold: true})
-	u.drawTextRow(gtx, image.Rect(timeX, 0, W, H), i18n.T("Time"), textOptions{size: 13, color: colTextDim, bold: true, align: text.End})
+	timeRight := W - trailing
+	if timeRight < timeX {
+		timeRight = W
+	}
+	u.drawTextRow(gtx, image.Rect(timeX, 0, timeRight, H), i18n.T("Time"), textOptions{size: 13, color: colTextDim, bold: true, align: text.End})
 	return layout.Dimensions{Size: image.Pt(W, H)}
 }
 
 // songTableWidget draws the table head and its rows as one block, edge to edge.
 func (u *UI) songTableWidget(keyPrefix string, songs []subsonic.Song, showTrackNumbers bool, th uiTheme, snap appcore.Snapshot, onPlay func(int)) layout.Widget {
+	return u.songTableWidgetWithPlay(keyPrefix, songs, showTrackNumbers, th, snap, onPlay, nil)
+}
+
+func (u *UI) songTableWidgetWithPlay(keyPrefix string, songs []subsonic.Song, showTrackNumbers bool, th uiTheme, snap appcore.Snapshot, onPlay func(int), onRowPlay func(int)) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		if W <= 0 {
 			W = gtx.Constraints.Min.X
 		}
 		gtx.Constraints.Min.X = W
-		head := u.trackHeadStyled(gtx, showTrackNumbers)
 		rowH := gtx.Dp(unit.Dp(40))
+		trailing := 0
+		if onRowPlay != nil {
+			trailing = trackPlayButtonSize(gtx, rowH) + gtx.Dp(unit.Dp(12))
+		}
+		head := u.trackHeadStyledTrailing(gtx, showTrackNumbers, trailing)
 		y := head.Size.Y
 		for i, song := range songs {
 			idx := i
@@ -2209,11 +2418,21 @@ func (u *UI) songTableWidget(keyPrefix string, songs []subsonic.Song, showTrackN
 				if showTrackNumbers && song.Track > 0 {
 					num = song.Track
 				}
-				u.trackRowEx(rg, fmt.Sprintf("%s:%d", keyPrefix, idx), song, num, th, snap, func() {
+				var play *trackRowPlay
+				if onRowPlay != nil {
+					rowIdx := idx
+					play = &trackRowPlay{
+						Key: fmt.Sprintf("%s:play:%d", keyPrefix, rowIdx),
+						OnClick: func() {
+							onRowPlay(rowIdx)
+						},
+					}
+				}
+				u.trackRowExWithPlay(rg, fmt.Sprintf("%s:%d", keyPrefix, idx), song, num, th, snap, func() {
 					if onPlay != nil {
 						onPlay(idx)
 					}
-				}, !showTrackNumbers)
+				}, !showTrackNumbers, play)
 				return layout.Dimensions{Size: r.Size()}
 			})
 			y += rowH

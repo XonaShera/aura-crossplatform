@@ -155,7 +155,7 @@ func TestNewFieldsRoundTrip(t *testing.T) {
 		cfg.HomeTitleStyle = "custom"
 		cfg.HomeCustomTitle = "My Aura"
 		cfg.ShowStatsOnHome = false
-		cfg.HomeSectionOrder = []string{"upNext", "favoriteSongs"}
+		cfg.HomeSectionOrder = []string{"recentlyAdded", "favoriteSongs"}
 		cfg.SelectedMusicFolderIDs = []int{1, 4, 9}
 		cfg.CoverSize = "medium"
 		cfg.MixPreferences = MixPreferences{
@@ -186,7 +186,7 @@ func TestNewFieldsRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip mismatch:\n got = %+v\nwant = %+v", got, want)
 	}
 	if got.DownloadQuality != "lossless" || got.CacheMaxSizeMB != 512 ||
-		got.HomeSectionOrder[0] != "upNext" || got.SelectedMusicFolderIDs[2] != 9 ||
+		got.HomeSectionOrder[0] != "recentlyAdded" || got.SelectedMusicFolderIDs[2] != 9 ||
 		got.MixPreferences.Length != 35 || got.MixPreferences.MoodChill ||
 		got.MixPreferences.Genres[1] != "Jazz" || got.LyricsServerAddress != "10.0.0.2:8080" {
 		t.Fatalf("specific round-trip values wrong: %+v", got)
@@ -201,7 +201,7 @@ func TestSnapshotDeepCopiesSlicesAndNormalizes(t *testing.T) {
 	}
 	if err := store.Update(func(cfg *Config) {
 		cfg.Servers = []subsonic.Server{{ID: "s1"}, {ID: "s2"}}
-		cfg.HomeSectionOrder = []string{"upNext", "favoriteSongs"}
+		cfg.HomeSectionOrder = []string{"recentlyAdded", "favoriteSongs"}
 		cfg.SelectedMusicFolderIDs = []int{1, 2}
 		cfg.MixPreferences.Genres = []string{"Rock"}
 		cfg.MixPreferences.ExcludedGenres = []string{"Metal"}
@@ -218,7 +218,7 @@ func TestSnapshotDeepCopiesSlicesAndNormalizes(t *testing.T) {
 	snap.MixPreferences.ExcludedGenres[0] = "changed"
 
 	again := store.Snapshot()
-	if again.Servers[0].ID != "s1" || again.HomeSectionOrder[0] != "upNext" ||
+	if again.Servers[0].ID != "s1" || again.HomeSectionOrder[0] != "recentlyAdded" ||
 		again.SelectedMusicFolderIDs[0] != 1 || again.MixPreferences.Genres[0] != "Rock" ||
 		again.MixPreferences.ExcludedGenres[0] != "Metal" {
 		t.Fatalf("snapshot slices shared backing arrays: %+v", again)

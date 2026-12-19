@@ -20,6 +20,7 @@ import (
 
 type eqFaderState struct {
 	hovered  bool
+	hoverAmt float32
 	dragging bool
 	pid      pointer.ID
 }
@@ -228,10 +229,8 @@ func (u *UI) eqFaders(gains [config.EqualizerBandCount]float64, th uiTheme, onCh
 						}
 						fillRRect(fg, image.Rect(cx-trackW/2, top, cx+(trackW+1)/2, bottom), trackW/2, th.accent)
 					}
-					knobR := gtx.Dp(unit.Dp(7))
-					if st.hovered || st.dragging {
-						knobR = gtx.Dp(unit.Dp(8))
-					}
+					hover := u.stepHover(&st.hoverAmt, st.hovered || st.dragging)
+					knobR := gtx.Dp(unit.Dp(7 + hover))
 					if knobR < 4 {
 						knobR = 4
 					}

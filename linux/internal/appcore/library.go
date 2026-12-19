@@ -699,6 +699,32 @@ func (a *App) PlayAlbumByID(id string) {
 	}()
 }
 
+// PlayPlaylistByID loads a playlist and plays its tracks from the start.
+func (a *App) PlayPlaylistByID(id string) {
+	a.mu.Lock()
+	client := a.client
+	a.mu.Unlock()
+	if client == nil || id == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		detail, err := client.GetPlaylist(ctx, id)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if err != nil {
+			a.setNoteLocked("Playback error: " + err.Error())
+			return
+		}
+		if len(detail.Entries) == 0 {
+			a.setNoteLocked("This playlist has no songs.")
+			return
+		}
+		a.playListLocked(detail.Entries, 0, false)
+	}()
+}
+
 func (a *App) PlayArtistSongs(artist subsonic.Artist) {
 	a.mu.Lock()
 	client := a.client

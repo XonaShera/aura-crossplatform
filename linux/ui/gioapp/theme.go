@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
@@ -181,19 +182,33 @@ type imageEntry struct {
 }
 
 type imageStore struct {
-	mu     sync.Mutex
-	images map[string]*imageEntry
-	icons  map[string]*imageEntry
-	tints  map[string]*imageEntry
-	blurs  map[string]*imageEntry
+	mu         sync.Mutex
+	images     map[string]*imageEntry
+	icons      map[string]*imageEntry
+	tints      map[string]*imageEntry
+	blurs      map[string]*imageEntry
+	hoverBlurs map[string]*imageEntry
+	embedded   map[string]*imageEntry
 }
 
 func newImageStore() *imageStore {
-	return &imageStore{images: map[string]*imageEntry{}, icons: map[string]*imageEntry{}, tints: map[string]*imageEntry{}, blurs: map[string]*imageEntry{}}
+	return &imageStore{
+		images:     map[string]*imageEntry{},
+		icons:      map[string]*imageEntry{},
+		tints:      map[string]*imageEntry{},
+		blurs:      map[string]*imageEntry{},
+		hoverBlurs: map[string]*imageEntry{},
+		embedded:   map[string]*imageEntry{},
+	}
 }
 
 func decodeImage(data []byte) (*image.RGBA, image.Point, error) {
 	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		if frame, werr := decodeAnimatedWebPFirstFrame(data); werr == nil {
+			src, err = frame, nil
+		}
+	}
 	if err != nil {
 		return nil, image.Point{}, err
 	}
@@ -309,6 +324,67 @@ func (s *imageStore) blurred(coverPath string) *imageEntry {
 	return e
 }
 
+const hoverBlurSize = 96
+
+// hoverBlurred returns a cached, lightly blurred small copy of a cover for the
+// hover state on cover cards. The result is area-downsampled and blurred once,
+// then scaled up by the cover painter; it is computed lazily per cover path and
+// shared across every card showing that artwork.
+func (s *imageStore) hoverBlurred(coverPath string) *imageEntry {
+	s.mu.Lock()
+	if e, ok := s.hoverBlurs[coverPath]; ok {
+		s.mu.Unlock()
+		return e
+	}
+	s.mu.Unlock()
+	base := s.cover(coverPath)
+	if base == nil || base.rgba == nil || base.size.X <= 0 || base.size.Y <= 0 {
+		return nil
+	}
+	rgba := base.rgba
+	pt := base.size
+	const n = hoverBlurSize
+	work := image.NewNRGBA(image.Rect(0, 0, n, n))
+	for sy := 0; sy < n; sy++ {
+		for sx := 0; sx < n; sx++ {
+			var r, g, b, count uint32
+			x0 := sx * pt.X / n
+			x1 := (sx + 1) * pt.X / n
+			y0 := sy * pt.Y / n
+			y1 := (sy + 1) * pt.Y / n
+			if x1 <= x0 {
+				x1 = x0 + 1
+			}
+			if y1 <= y0 {
+				y1 = y0 + 1
+			}
+			for y := y0; y < y1 && y < pt.Y; y++ {
+				for x := x0; x < x1 && x < pt.X; x++ {
+					c := rgba.RGBAAt(x, y)
+					r += uint32(c.R)
+					g += uint32(c.G)
+					b += uint32(c.B)
+					count++
+				}
+			}
+			if count == 0 {
+				count = 1
+			}
+			work.SetNRGBA(sx, sy, color.NRGBA{R: uint8(r / count), G: uint8(g / count), B: uint8(b / count), A: 0xff})
+		}
+	}
+	boxBlurNRGBA(work, 2, 1)
+	e := &imageEntry{op: paint.NewImageOp(work), size: image.Pt(n, n)}
+	s.mu.Lock()
+	if existing, ok := s.hoverBlurs[coverPath]; ok {
+		s.mu.Unlock()
+		return existing
+	}
+	s.hoverBlurs[coverPath] = e
+	s.mu.Unlock()
+	return e
+}
+
 // boxBlurNRGBA applies a separable, edge-clamped box blur in place. Repeating it
 // three times approximates a Gaussian and produces soft gradients without the
 // hard cells of a nearest/linear upscaled thumbnail.
@@ -412,6 +488,33 @@ func (s *imageStore) icon(name string, size int, colorName string) *imageEntry {
 		return existing
 	}
 	s.icons[path] = e
+	s.mu.Unlock()
+	return e
+}
+
+// embedded loads and caches an image bundled in ui/assets.
+func (s *imageStore) embeddedAsset(name string) *imageEntry {
+	s.mu.Lock()
+	if e, ok := s.embedded[name]; ok {
+		s.mu.Unlock()
+		return e
+	}
+	s.mu.Unlock()
+	data, err := assets.FS.ReadFile(name)
+	if err != nil {
+		return nil
+	}
+	rgba, pt, err := decodeImage(data)
+	if err != nil {
+		return nil
+	}
+	e := &imageEntry{op: paint.NewImageOp(rgba), size: pt, rgba: rgba}
+	s.mu.Lock()
+	if existing, ok := s.embedded[name]; ok {
+		s.mu.Unlock()
+		return existing
+	}
+	s.embedded[name] = e
 	s.mu.Unlock()
 	return e
 }
@@ -601,6 +704,41 @@ func accentIconColor(snap appcore.Snapshot) string {
 func (th uiTheme) accentAlpha(a uint8) color.NRGBA {
 	c := th.accent
 	c.A = a
+	return c
+}
+
+const hoverAnimDuration = 0.18 // seconds for both hover-in and hover-out
+
+// smoothHover01 eases a linear hover animation progress (0..1).
+func smoothHover01(t float32) float32 {
+	t = clampF(t, 0, 1)
+	return t * t * (3 - 2*t)
+}
+
+func lerpByte(a, b uint8, t float32) uint8 {
+	if t <= 0 {
+		return a
+	}
+	if t >= 1 {
+		return b
+	}
+	return uint8(float32(a) + (float32(b)-float32(a))*t + 0.5)
+}
+
+// hoverMix interpolates between a resting and hovered colour by progress t.
+func hoverMix(a, b color.NRGBA, t float32) color.NRGBA {
+	if t <= 0 {
+		return a
+	}
+	if t >= 1 {
+		return b
+	}
+	return lerpN(a, b, t)
+}
+
+// fadeAlpha scales a colour's alpha by progress t.
+func fadeAlpha(c color.NRGBA, t float32) color.NRGBA {
+	c.A = lerpByte(0, c.A, clampF(t, 0, 1))
 	return c
 }
 
@@ -1026,19 +1164,48 @@ func col(gtx layout.Context, gap int, children ...layout.Widget) layout.Dimensio
 	return layout.Flex{Axis: layout.Vertical, Gap: gap}.Layout(gtx, toFlexChildren(children)...)
 }
 
+var coverHoverShade = color.NRGBA{R: 0, G: 0, B: 0, A: 0x52}
+
+func (u *UI) paintCoverImage(gtx layout.Context, e *imageEntry, r image.Rectangle, radius, size int) {
+	defer clip.UniformRRect(r, radius).Push(gtx.Ops).Pop()
+	scale := f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(float32(size)/float32(maxInt(1, e.size.X)), float32(size)/float32(maxInt(1, e.size.Y))))
+	trans := op.Affine(scale).Push(gtx.Ops)
+	e.op.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	trans.Pop()
+}
+
 // drawCover draws a cover image or a gradient placeholder with initials.
 func (u *UI) drawCover(gtx layout.Context, title, key, coverID string, size int, radius int) layout.Dimensions {
+	return u.drawCoverState(gtx, title, key, coverID, size, radius, 0)
+}
+
+// drawCoverState draws a cover and, while hover progress is active, layers a
+// cached light blur and a subtle darkening over it. The hover blur costs one
+// cached copy per artwork path rather than recomputing per frame or per card.
+func (u *UI) drawCoverState(gtx layout.Context, title, key, coverID string, size int, radius int, hover float32) layout.Dimensions {
+	if size <= 0 {
+		return layout.Dimensions{}
+	}
 	r := image.Rectangle{Max: image.Pt(size, size)}
 	if coverID != "" {
 		path := u.coverPathCached(coverID, size)
 		if path != "" {
 			if e := u.images.cover(path); e != nil {
-				defer clip.UniformRRect(r, radius).Push(gtx.Ops).Pop()
-				scale := f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(float32(size)/float32(maxInt(1, e.size.X)), float32(size)/float32(maxInt(1, e.size.Y))))
-				trans := op.Affine(scale).Push(gtx.Ops)
-				e.op.Add(gtx.Ops)
-				paint.PaintOp{}.Add(gtx.Ops)
-				trans.Pop()
+				u.paintCoverImage(gtx, e, r, radius, size)
+				if hover > 0.001 {
+					if be := u.images.hoverBlurred(path); be != nil {
+						var stack paint.OpacityStack
+						if hover < 0.999 {
+							stack = paint.PushOpacity(gtx.Ops, clampF(hover, 0, 1))
+						}
+						u.paintCoverImage(gtx, be, r, radius, size)
+						if hover < 0.999 {
+							stack.Pop()
+						}
+					}
+					fillRRect(gtx, r, radius, fadeAlpha(coverHoverShade, hover))
+				}
 				// subtle inner edge
 				strokeRRect(gtx, image.Rect(0, 0, size-1, size-1), radius, 1, whiteA(0x18))
 				return layout.Dimensions{Size: image.Pt(size, size)}
@@ -1050,6 +1217,9 @@ func (u *UI) drawCover(gtx layout.Context, title, key, coverID string, size int,
 	// soft highlight circle
 	hl := image.Rect(size/4, size/6, size-size/4, size/2)
 	fillRRect(gtx, hl, size/4, whiteA(0x0E))
+	if hover > 0.001 {
+		fillRRect(gtx, r, radius, fadeAlpha(coverHoverShade, hover))
+	}
 	strokeRRect(gtx, image.Rect(0, 0, size-1, size-1), radius, 1, whiteA(0x20))
 	ini := initials(title)
 	fontSize := unit.Sp(float64(size) * 0.26)

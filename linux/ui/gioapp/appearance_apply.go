@@ -23,8 +23,6 @@ func coverSpecFor(mode string) coverSpec {
 
 func homeSectionLabel(id string) string {
 	switch id {
-	case "upNext":
-		return "Up Next"
 	case "recentlyPlayed":
 		return "Recently played"
 	case "recentlyAdded":

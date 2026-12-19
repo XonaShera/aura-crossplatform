@@ -110,7 +110,6 @@ var DefaultHomeSectionOrder = []string{
 	"favoriteArtists",
 	"favoriteSongs",
 	"recentlyAdded",
-	"upNext",
 	"recentlyPlayed",
 	"frequentlyPlayed",
 	"randomAlbums",
@@ -199,10 +198,31 @@ func Default() Config {
 	}
 }
 
-func normalizeConfig(c *Config) {
-	if len(c.HomeSectionOrder) == 0 {
-		c.HomeSectionOrder = append([]string(nil), DefaultHomeSectionOrder...)
+func normalizeHomeSectionOrder(order []string) []string {
+	valid := make(map[string]bool, len(DefaultHomeSectionOrder))
+	for _, id := range DefaultHomeSectionOrder {
+		valid[id] = true
 	}
+	seen := make(map[string]bool, len(order))
+	out := make([]string, 0, len(DefaultHomeSectionOrder))
+	for _, id := range order {
+		if !valid[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	for _, id := range DefaultHomeSectionOrder {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func normalizeConfig(c *Config) {
+	c.HomeSectionOrder = normalizeHomeSectionOrder(c.HomeSectionOrder)
 	if c.MixPreferences.Length <= 0 {
 		c.MixPreferences.Length = DefaultMixPreferences().Length
 	}

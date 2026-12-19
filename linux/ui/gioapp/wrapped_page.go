@@ -426,9 +426,7 @@ func (u *UI) wrappedTopSongsWidget(snap appcore.Snapshot, keyPrefix string, th u
 						}
 						return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 					}, func(dg layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-						}
+						fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 					})
 					if c.clicked {
 						u.core.PlayList(songs, idx, false)
@@ -504,9 +502,7 @@ func (u *UI) wrappedTopArtistsWidget(top []history.TopArtist, keyPrefix string, 
 						}
 						return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 					}, func(dg layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-						}
+						fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 					})
 					if c.clicked {
 						u.core.OpenArtist(subsonic.Artist{ID: item.ID, Name: item.Name, CoverArt: item.CoverArt})
@@ -587,9 +583,7 @@ func (u *UI) wrappedTopAlbumsWidget(top []history.TopAlbum, keyPrefix string, th
 						}
 						return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 					}, func(dg layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-						}
+						fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 					})
 					if c.clicked {
 						u.core.OpenAlbum(subsonic.Album{ID: item.ID, Name: item.Name, Artist: item.Artist, ArtistID: item.ArtistID, CoverArt: item.CoverArt})

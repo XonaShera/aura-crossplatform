@@ -55,6 +55,8 @@ type UI struct {
 	lastFrame time.Time
 
 	clicks  map[string]*clickArea
+	frameID uint64
+	frameDT time.Duration
 	editors map[string]*editorState
 	sliders map[string]*sliderState
 	scrolls map[string]*scrollState
@@ -270,6 +272,8 @@ func (u *UI) fillWelcome(srv subsonic.Server) {
 }
 
 func (u *UI) Frame(gtx layout.Context) {
+	u.frameID++
+	defer u.clearStaleClickStates()
 	snap := u.core.Snapshot()
 	u.syncMadeSelection(snap)
 	th := makeTheme(snap)
@@ -285,6 +289,8 @@ func (u *UI) Frame(gtx layout.Context) {
 		dt = time.Second / 60
 	}
 	u.lastFrame = gtx.Now
+	u.frameDT = dt
+	u.advanceHover()
 
 	w := gtx.Constraints.Max.X
 	h := gtx.Constraints.Max.Y
@@ -647,10 +653,7 @@ func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
 				u.drawIconTintCentered(ig, image.Rect(0, 0, bs, bs), "chevron-left", 15, colText)
 				return layout.Dimensions{Size: image.Pt(bs, bs)}
 			}, func(ig layout.Context, sz image.Point, c *clickArea) {
-				alpha := uint8(0x3A)
-				if c.hovered {
-					alpha = 0x55
-				}
+				alpha := lerpByte(0x3A, 0x55, c.hoverT())
 				fillRRect(ig, image.Rectangle{Max: sz}, bs/2, color.NRGBA{R: 0x2C, G: 0x2C, B: 0x2F, A: alpha})
 				strokeRRect(ig, image.Rect(0, 0, sz.X-1, sz.Y-1), bs/2, 1, whiteA(0x1A))
 			})
@@ -966,8 +969,8 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 				u.drawIconTintCentered(ig, image.Rect(0, 0, btnSize, btnSize), icon, 15, tint)
 				return layout.Dimensions{Size: image.Pt(btnSize, btnSize)}
 			}, func(ig layout.Context, sz image.Point, c *clickArea) {
-				if c.hovered && enabled {
-					fillRRect(ig, image.Rectangle{Max: sz}, 7, whiteA(0x14))
+				if enabled {
+					fillHoverRRect(ig, image.Rectangle{Max: sz}, 7, whiteA(0x14), c.hoverT())
 				}
 			})
 			if c.clicked && enabled {
@@ -1059,8 +1062,8 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 							fillRRect(ig, rr, 10, th.accent)
 						} else if selected {
 							fillRRect(ig, rr, 10, whiteA(0x26))
-						} else if c.hovered {
-							fillRRect(ig, rr, 10, whiteA(0x14))
+						} else if c.hoverT() > 0.001 {
+							fillHoverRRect(ig, rr, 10, whiteA(0x14), c.hoverT())
 						}
 					})
 					if c.clicked && it.route != "" {
@@ -1104,9 +1107,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			drawChevronUpDown(ig, image.Rect(pw-gtx.Dp(unit.Dp(22)), (ph-12)/2, pw-gtx.Dp(unit.Dp(10)), (ph+12)/2), colMuted)
 			return layout.Dimensions{Size: image.Pt(pw, ph)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			if c.hovered {
-				fillRRect(ig, image.Rectangle{Max: size}, 8, whiteA(0x14))
-			}
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 8, whiteA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = !u.serverMenuOpen
@@ -1122,9 +1123,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			u.drawIconTintCentered(ig, image.Rectangle{Max: image.Pt(gearSize, gearSize)}, "gear", 16, colTextDim)
 			return layout.Dimensions{Size: image.Pt(gearSize, gearSize)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			if c.hovered {
-				fillRRect(ig, image.Rectangle{Max: size}, 7, whiteA(0x14))
-			}
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 7, whiteA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = false

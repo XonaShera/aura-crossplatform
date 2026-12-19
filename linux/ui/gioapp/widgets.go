@@ -26,12 +26,14 @@ import (
 
 type clickArea struct {
 	hovered      bool
+	hoverAmt     float32
 	pressed      bool
 	pid          pointer.ID
 	clicked      bool
 	clickPos     f32.Point
 	rightClicked bool
 	rightPos     f32.Point
+	frame        uint64
 }
 
 func (c *clickArea) update(gtx layout.Context) {
@@ -83,6 +85,57 @@ func (c *clickArea) update(gtx layout.Context) {
 	}
 }
 
+func (c *clickArea) hoverT() float32 {
+	if c == nil {
+		return 0
+	}
+	return smoothHover01(c.hoverAmt)
+}
+
+// stepHover advances a linear hover progress toward target and returns the
+// eased visual progress. The same duration is used for hover-in and hover-out
+// so every hover effect appears and fades smoothly.
+func (u *UI) stepHover(current *float32, target bool) float32 {
+	dt := u.frameDT
+	if dt <= 0 || dt > 200*time.Millisecond {
+		dt = time.Second / 60
+	}
+	step := float32(dt.Seconds()) / hoverAnimDuration
+	want := float32(0)
+	if target {
+		want = 1
+	}
+	if *current < want {
+		*current += step
+		if *current > want {
+			*current = want
+		}
+	} else if *current > want {
+		*current -= step
+		if *current < want {
+			*current = want
+		}
+	}
+	return smoothHover01(*current)
+}
+
+func (u *UI) advanceHover() {
+	for _, c := range u.clicks {
+		if c == nil {
+			continue
+		}
+		u.stepHover(&c.hoverAmt, c.hovered)
+	}
+}
+
+// fillHoverRRect draws c faded by hover progress t.
+func fillHoverRRect(gtx layout.Context, r image.Rectangle, radius int, c color.NRGBA, t float32) {
+	if t <= 0.001 {
+		return
+	}
+	fillRRect(gtx, r, radius, fadeAlpha(c, t))
+}
+
 func (u *UI) clickState(key string) *clickArea {
 	c := u.clicks[key]
 	if c == nil {
@@ -92,11 +145,29 @@ func (u *UI) clickState(key string) *clickArea {
 	return c
 }
 
+// clearStaleClickStates drops hover/press state for interactive areas that
+// were not laid out in the current frame. Without this, hiding a card or
+// navigating away can leave a stale hover state behind when its key returns.
+func (u *UI) clearStaleClickStates() {
+	for _, c := range u.clicks {
+		if c == nil || c.frame == u.frameID {
+			continue
+		}
+		c.hovered = false
+		c.hoverAmt = 0
+		c.pressed = false
+		c.pid = 0
+		c.clicked = false
+		c.rightClicked = false
+	}
+}
+
 // clickable lays out w and registers a pointer hit area with hover/press state.
 // bg, if non-nil, is drawn beneath the content using the final dimensions.
 func (u *UI) clickable(gtx layout.Context, key string, w layout.Widget, bg func(gtx layout.Context, size image.Point, c *clickArea)) (layout.Dimensions, *clickArea) {
 	c := u.clickState(key)
 	c.update(gtx)
+	c.frame = u.frameID
 	m := op.Record(gtx.Ops)
 	dims := w(gtx)
 	call := m.Stop()
@@ -187,11 +258,10 @@ func buttonBg(spec buttonSpec, th uiTheme) func(gtx layout.Context, size image.P
 		if spec.Round {
 			radius = size.Y / 2
 		}
+		t := c.hoverT()
 		if spec.HasBgColor {
 			col := spec.BgColor
-			if c.hovered {
-				col = lerpN(col, colText, 0.08)
-			}
+			col = hoverMix(col, colText, 0.08*t)
 			if c.pressed {
 				col = lerpN(col, colBase, 0.10)
 			}
@@ -199,10 +269,7 @@ func buttonBg(spec buttonSpec, th uiTheme) func(gtx layout.Context, size image.P
 			return
 		}
 		if spec.Accent {
-			base := th.accent
-			if c.hovered {
-				base = lerpN(base, colText, 0.10)
-			}
+			base := hoverMix(th.accent, colText, 0.10*t)
 			if c.pressed {
 				base = lerpN(base, colBase, 0.12)
 			}
@@ -217,20 +284,19 @@ func buttonBg(spec buttonSpec, th uiTheme) func(gtx layout.Context, size image.P
 			return
 		}
 		if spec.Flat {
-			if c.hovered || c.pressed {
-				a := uint8(0x12)
+			if c.pressed || t > 0.001 {
+				a := lerpByte(0, 0x12, t)
 				if c.pressed {
 					a = 0x20
 				}
-				fillRRect(gtx, r, radius, whiteA(a))
+				if a > 0 {
+					fillRRect(gtx, r, radius, whiteA(a))
+				}
 			}
 			return
 		}
 		// macOS-style secondary button: primary colour at 10% opacity.
-		a := uint8(0x1B)
-		if c.hovered {
-			a = 0x26
-		}
+		a := lerpByte(0x1B, 0x26, t)
 		if c.pressed {
 			a = 0x14
 		}
@@ -391,6 +457,7 @@ func (u *UI) setEditorText(key, text string) {
 func (u *UI) focusWrap(gtx layout.Context, key string, content layout.Widget, onFocus func()) layout.Dimensions {
 	c := u.clickState("focuswrap:" + key)
 	c.update(gtx)
+	c.frame = u.frameID
 	m := op.Record(gtx.Ops)
 	dims := content(gtx)
 	call := m.Stop()
@@ -502,6 +569,7 @@ type sliderState struct {
 	pid       pointer.ID
 	dragValue float32
 	hovered   bool
+	hoverAmt  float32
 	hasDrag   bool
 }
 
@@ -590,10 +658,8 @@ func (u *UI) drawSlider(gtx layout.Context, key string, w, h int, value float32,
 	}
 	// draw track
 	cy := h / 2
-	thumbR := gtx.Dp(unit.Dp(6.5))
-	if st.hovered || st.dragging {
-		thumbR = gtx.Dp(unit.Dp(7.5))
-	}
+	hover := u.stepHover(&st.hoverAmt, st.hovered || st.dragging)
+	thumbR := gtx.Dp(unit.Dp(6.5 + hover))
 	if thumbR < 4 {
 		thumbR = 4
 	}
@@ -690,6 +756,7 @@ type scrollState struct {
 	barPid      pointer.ID
 	barGrab     float32
 	barHovered  bool
+	barHoverAmt float32
 	lastStep    time.Time
 }
 
@@ -882,13 +949,10 @@ func (u *UI) scrollArea(gtx layout.Context, key string, content layout.Widget) l
 			thumbH = h
 		}
 		thumbY := int(st.offset / maxOff * float32(h-thumbH))
-		alpha := uint8(0x40)
-		if st.barHovered || st.barDragging {
-			alpha = 0x90
-		}
+		barHover := u.stepHover(&st.barHoverAmt, st.barHovered || st.barDragging)
 		thumb := image.Rect(w-barW-2, thumbY, w-2, thumbY+thumbH)
-		if st.barHovered || st.barDragging {
-			fillRRect(gtx, thumb, barW/2, whiteA(alpha))
+		if barHover > 0.001 {
+			fillRRect(gtx, thumb, barW/2, whiteA(lerpByte(0, 0x90, barHover)))
 		}
 		barArea := clip.Rect(image.Rect(w-barW-4, 0, w, h)).Push(gtx.Ops)
 		event.Op(gtx.Ops, st)

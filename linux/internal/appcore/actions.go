@@ -364,6 +364,7 @@ func (a *App) crossfadeToNextLocked() bool {
 	a.currentSong = &current
 	a.pitchSemitones = 0
 	a.scrobbleSubmitted = false
+	a.nowPlayingSubmitted = false
 	a.durationMS = int64(current.Duration) * 1000
 	a.isPlaying = true
 	a.trackLoaded = true
@@ -458,6 +459,7 @@ func (a *App) playCurrentLocked() {
 	current := song
 	a.currentSong = &current
 	a.scrobbleSubmitted = false
+	a.nowPlayingSubmitted = false
 	if fadeIn > 0 {
 		a.startFadeLocked(a.userVolume, fadeIn, nil)
 	} else {
@@ -746,11 +748,37 @@ func (a *App) tickLocked() {
 }
 
 func (a *App) maybeScrobbleLocked(pos, dur int64) {
-	if a.scrobbleSubmitted || a.currentSong == nil || a.client == nil || dur <= 0 {
+	if a.currentSong == nil || a.client == nil || dur <= 0 {
 		return
 	}
 	cfg := a.Cfg.Snapshot()
 	if !cfg.ScrobbleEnabled || cfg.OfflineMode {
+		return
+	}
+	songID := a.currentSong.ID
+	client := a.client
+	if songID == "" {
+		return
+	}
+	// First moment of playback: tell the server what is playing now. With
+	// submission=false the server only forwards "now playing" to Last.fm /
+	// ListenBrainz; submission=true (at the scrobble threshold below) counts a
+	// listen.
+	if !a.nowPlayingSubmitted && a.isPlaying {
+		a.nowPlayingSubmitted = true
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := client.Scrobble(ctx, songID, false); err != nil {
+				a.mu.Lock()
+				if a.client == client {
+					a.appendLogLocked("Now playing error: " + err.Error())
+				}
+				a.mu.Unlock()
+			}
+		}()
+	}
+	if a.scrobbleSubmitted {
 		return
 	}
 	threshold := cfg.ScrobbleThreshold
@@ -762,12 +790,7 @@ func (a *App) maybeScrobbleLocked(pos, dur int64) {
 	if float64(pos) < threshold*float64(dur) {
 		return
 	}
-	if a.currentSong.ID == "" {
-		return
-	}
 	a.scrobbleSubmitted = true
-	client := a.client
-	songID := a.currentSong.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

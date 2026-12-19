@@ -4,6 +4,7 @@
 package discordrpc
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -166,6 +167,8 @@ func (c *Client) run() {
 
 	var conn io.ReadWriteCloser
 	var connClosed chan struct{}
+	var connReady chan struct{}
+	ready := false
 	var latest *Activity
 	hasActivity := false
 	nonceSeq := 0
@@ -175,6 +178,8 @@ func (c *Client) run() {
 			_ = conn.Close()
 			conn = nil
 			connClosed = nil
+			connReady = nil
+			ready = false
 		}
 	}
 	defer closeConn()
@@ -196,21 +201,37 @@ func (c *Client) run() {
 			return false
 		}
 		conn = cc
-		ch := make(chan struct{})
-		connClosed = ch
-		go func(rd io.ReadWriteCloser, closed chan struct{}) {
+		closedCh := make(chan struct{})
+		readyCh := make(chan struct{})
+		connClosed = closedCh
+		connReady = readyCh
+		ready = false
+		go func(rd io.ReadWriteCloser, closed chan struct{}, readyCh chan struct{}) {
 			defer close(closed)
+			// Read in large chunks. On Windows, Discord's named pipe can be in
+			// message mode; a large buffer receives a whole frame message even
+			// if the handle was not switched to byte read mode, while the
+			// bufio.Reader still handles byte-stream pipes normally.
+			br := bufio.NewReaderSize(rd, 64*1024)
+			signaled := false
 			for {
-				if _, _, err := readFrame(rd); err != nil {
+				op, _, err := readFrame(br)
+				if err != nil {
 					return
 				}
+				if !signaled && op == opFrame {
+					signaled = true
+					// The first frame after the handshake is Discord's READY
+					// response. Wait for it before sending SET_ACTIVITY.
+					close(readyCh)
+				}
 			}
-		}(cc, ch)
+		}(cc, closedCh, readyCh)
 		return true
 	}
 
 	publish := func() {
-		if conn == nil || !hasActivity {
+		if conn == nil || !ready || !hasActivity {
 			return
 		}
 		nonceSeq++
@@ -224,11 +245,7 @@ func (c *Client) run() {
 		if err := writeFrame(conn, opFrame, payload); err != nil {
 			// Drop the broken connection; the reconnect ticker will try again
 			// and republish the latest activity.
-			if conn != nil {
-				_ = conn.Close()
-			}
-			conn = nil
-			connClosed = nil
+			closeConn()
 		}
 	}
 
@@ -249,27 +266,31 @@ func (c *Client) run() {
 			if conn == nil && !connect() {
 				continue
 			}
-			publish()
-		case <-connClosedOrNil(connClosed):
-			// The current connection's reader stopped (Discord closed it).
-			if conn != nil {
-				_ = conn.Close()
-				conn = nil
-				connClosed = nil
+			if ready {
+				publish()
 			}
-		case <-ticker.C:
-			if conn == nil {
-				if connect() && hasActivity {
+		case <-chanEventOrNil(connReady):
+			if conn != nil && connReady != nil {
+				connReady = nil
+				ready = true
+				if hasActivity {
 					publish()
 				}
+			}
+		case <-chanEventOrNil(connClosed):
+			// The current connection's reader stopped (Discord closed it).
+			closeConn()
+		case <-ticker.C:
+			if conn == nil {
+				connect()
 			}
 		}
 	}
 }
 
-// connClosedOrNil returns a channel that never fires when ch is nil. Keeping the
+// chanEventOrNil returns a channel that never fires when ch is nil. Keeping the
 // select case valid avoids a busy loop.
-func connClosedOrNil(ch chan struct{}) <-chan struct{} {
+func chanEventOrNil(ch chan struct{}) <-chan struct{} {
 	if ch == nil {
 		return nil
 	}
@@ -329,15 +350,22 @@ func truncateRunes(s string, limit int) string {
 }
 
 func writeFrame(w io.Writer, op uint32, payload []byte) error {
-	var hdr [8]byte
-	binary.LittleEndian.PutUint32(hdr[0:4], op)
-	binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(payload)))
-	if _, err := w.Write(hdr[:]); err != nil {
-		return err
-	}
-	if len(payload) > 0 {
-		_, err := w.Write(payload)
-		return err
+	// Send header and payload as one Write: on Windows named pipes each write
+	// may become a separate pipe message, so splitting the frame breaks
+	// Discord's IPC framing there.
+	buf := make([]byte, 8+len(payload))
+	binary.LittleEndian.PutUint32(buf[0:4], op)
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(payload)))
+	copy(buf[8:], payload)
+	for len(buf) > 0 {
+		n, err := w.Write(buf)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		buf = buf[n:]
 	}
 	return nil
 }
@@ -364,7 +392,7 @@ func readFrame(r io.Reader) (uint32, []byte, error) {
 func dialDiscord() (io.ReadWriteCloser, error) {
 	for _, path := range ipcPaths() {
 		if runtime.GOOS == "windows" {
-			if f, err := os.OpenFile(path, os.O_RDWR, 0); err == nil {
+			if f, err := openDiscordPipe(path); err == nil {
 				return f, nil
 			}
 			continue

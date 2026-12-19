@@ -262,9 +262,9 @@ func TestMixPreferencesNormalizationAndMixes(t *testing.T) {
 
 func TestHomeSectionOrderMoveAndReset(t *testing.T) {
 	a := newTestApp(t)
-	a.SetHomeSectionOrder([]string{"upNext", "bogus", "upNext", "favoriteSongs"})
+	a.SetHomeSectionOrder([]string{"recentlyAdded", "bogus", "recentlyAdded", "favoriteSongs"})
 	order := a.Snapshot().Cfg.HomeSectionOrder
-	if len(order) != len(config.DefaultHomeSectionOrder) || order[0] != "upNext" || order[1] != "favoriteSongs" {
+	if len(order) != len(config.DefaultHomeSectionOrder) || order[0] != "recentlyAdded" || order[1] != "favoriteSongs" {
 		t.Fatalf("normalized order = %v", order)
 	}
 	seen := map[string]bool{}
@@ -274,14 +274,14 @@ func TestHomeSectionOrderMoveAndReset(t *testing.T) {
 		}
 		seen[id] = true
 	}
-	a.MoveHomeSection("upNext", 12)
+	a.MoveHomeSection("recentlyAdded", 12)
 	order = a.Snapshot().Cfg.HomeSectionOrder
-	if order[len(order)-1] != "upNext" {
+	if order[len(order)-1] != "recentlyAdded" {
 		t.Fatalf("move to end failed: %v", order)
 	}
-	a.MoveHomeSection("upNext", -100)
+	a.MoveHomeSection("recentlyAdded", -100)
 	order = a.Snapshot().Cfg.HomeSectionOrder
-	if order[0] != "upNext" {
+	if order[0] != "recentlyAdded" {
 		t.Fatalf("move to start failed: %v", order)
 	}
 	a.ResetHomeSectionOrder()

@@ -133,7 +133,7 @@ func mixPalette(mix discover.Mix) (color.NRGBA, color.NRGBA, color.NRGBA) {
 	return c0, c1, c2
 }
 
-func mixCardBackground(gtx layout.Context, size image.Point, mix discover.Mix, radius int, hovered bool) {
+func mixCardBackground(gtx layout.Context, size image.Point, mix discover.Mix, radius int, hover float32) {
 	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
@@ -141,10 +141,8 @@ func mixCardBackground(gtx layout.Context, size image.Point, mix discover.Mix, r
 	top := lerpN(c0, c1, 0.18)
 	top = lerpN(top, colBase, 0.46)
 	bot := lerpN(c2, colBase, 0.78)
-	if hovered {
-		top = lerpN(top, colText, 0.09)
-		bot = lerpN(bot, colText, 0.05)
-	}
+	top = hoverMix(top, colText, 0.09*hover)
+	bot = hoverMix(bot, colText, 0.05*hover)
 	r := image.Rectangle{Max: size}
 	shadowRRect(gtx, r, radius, gtx.Dp(unit.Dp(5)), 80)
 	gradientRRect(gtx, r, radius, top, bot)
@@ -308,7 +306,7 @@ func (u *UI) mixCard(gtx layout.Context, keyPrefix string, mix discover.Mix, idx
 		u.drawTextRow(g, image.Rect(pad, fy, W-pad, fy+g.Dp(unit.Dp(18))), mixMetaLine(mix), textOptions{size: 12, color: colMuted})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		mixCardBackground(g, sz, mix, g.Dp(unit.Dp(15)), c.hovered)
+		mixCardBackground(g, sz, mix, g.Dp(unit.Dp(15)), c.hoverT())
 	})
 	if c.clicked {
 		u.selectedMixID = mix.ID

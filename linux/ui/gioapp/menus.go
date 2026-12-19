@@ -151,9 +151,7 @@ func (u *UI) drawSuggestionsOverlay(gtx layout.Context, snap appcore.Snapshot, W
 					u.drawTextRow(dg, image.Rect(curW-14-kindW, 0, curW-14, rowH), i18n.T(sg.Kind), textOptions{size: 11, color: colMuted, align: text.End})
 					return layout.Dimensions{Size: image.Pt(curW-10, rowH)}
 				}, func(dg layout.Context, sz image.Point, c *clickArea) {
-					if c.hovered {
-						fillRRect(dg, image.Rectangle{Max: sz}, 7, whiteA(0x0C))
-					}
+					fillHoverRRect(dg, image.Rectangle{Max: sz}, 7, whiteA(0x0C), c.hoverT())
 				})
 				if c.clicked {
 					u.core.OpenSuggestion(sg)
@@ -222,9 +220,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 					}
 					return layout.Dimensions{Size: image.Pt(pw-2*px, rowH)}
 				}, func(dg layout.Context, sz image.Point, c *clickArea) {
-					if c.hovered {
-						fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-					}
+					fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 				})
 				if c.clicked {
 					u.serverMenuOpen = false
@@ -244,9 +240,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 				u.drawTextRow(dg, image.Rect(34, 0, pw-2*px-16, 40), i18n.T("Refresh Server"), textOptions{size: 13, color: colText})
 				return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}
 			}, func(dg layout.Context, sz image.Point, c *clickArea) {
-				if c.hovered {
-					fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-				}
+				fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 			})
 			if c.clicked {
 				u.serverMenuOpen = false
@@ -260,9 +254,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 				u.drawTextRow(dg, image.Rect(10, 0, pw-2*px-16, 40), i18n.T("Manage servers..."), textOptions{size: 13, color: colText})
 				return layout.Dimensions{Size: image.Pt(pw-2*px, 40)}
 			}, func(dg layout.Context, sz image.Point, c *clickArea) {
-				if c.hovered {
-					fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-				}
+				fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 			})
 			if c.clicked {
 				u.serverMenuOpen = false
@@ -289,9 +281,7 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 				})
 				return layout.Dimensions{Size: image.Pt(rowW, 40)}
 			}, func(dg layout.Context, sz image.Point, c *clickArea) {
-				if c.hovered {
-					fillRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C))
-				}
+				fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, whiteA(0x0C), c.hoverT())
 			})
 			if c.clicked {
 				u.core.SetDiscordEnabled(!snap.Cfg.DiscordEnabled)
@@ -446,9 +436,7 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 								u.drawTextRow(dg, image.Rect(10, 0, innerW-10, rowH), item.label, textOptions{size: 13, color: colText})
 								return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 							}, func(dg layout.Context, sz image.Point, c *clickArea) {
-								if c.hovered {
-									fillRRect(dg, image.Rectangle{Max: sz}, 7, whiteA(0x0C))
-								}
+								fillHoverRRect(dg, image.Rectangle{Max: sz}, 7, whiteA(0x0C), c.hoverT())
 							})
 							if c.clicked && item.action != nil {
 								item.action()

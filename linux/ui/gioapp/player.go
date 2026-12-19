@@ -186,10 +186,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 				titleRect := image.Rect(tx, titleY0, tx+titleW, titleY1)
 				withRect(g, titleRect, func(tg layout.Context) layout.Dimensions {
 					_, c := u.clickable(tg, "bar:title", func(ig layout.Context) layout.Dimensions {
-						col := colText
-						if u.clickState("bar:title").hovered {
-							col = th.accent
-						}
+						col := hoverMix(colText, th.accent, u.clickState("bar:title").hoverT())
 						u.drawTextRow(ig, image.Rect(0, 0, titleRect.Dx(), titleRect.Dy()), title, textOptions{size: 15, color: col, bold: true})
 						return layout.Dimensions{Size: titleRect.Size()}
 					}, nil)
@@ -237,9 +234,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 						}
 						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
 					}, func(fg layout.Context, sz image.Point, c *clickArea) {
-						if c.hovered {
-							fillRRect(fg, image.Rectangle{Max: sz}, heartSize/2, whiteA(0x14))
-						}
+						fillHoverRRect(fg, image.Rectangle{Max: sz}, heartSize/2, whiteA(0x14), c.hoverT())
 					})
 					if hc.clicked && song != nil && song.ID != "" {
 						u.core.ToggleFavorite(*song)
@@ -449,10 +444,7 @@ func (u *UI) drawRightPane(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 			u.drawIconTintCentered(ig, image.Rect(0, 0, closeSize, closeSize), "close", 13, colTextDim)
 			return layout.Dimensions{Size: image.Pt(closeSize, closeSize)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			alpha := uint8(0x14)
-			if c.hovered {
-				alpha = 0x24
-			}
+			alpha := lerpByte(0x14, 0x24, c.hoverT())
 			fillRRect(ig, image.Rectangle{Max: size}, closeSize/2, whiteA(alpha))
 		})
 		if c.clicked {
@@ -565,9 +557,7 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 		u.drawTextRow(g, image.Rect(W-durW, 0, W-4, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		if c.hovered {
-			fillRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x12))
-		}
+		fillHoverRRect(g, image.Rectangle{Max: sz}, 8, whiteA(0x12), c.hoverT())
 	})
 	if c.rightClicked {
 		u.openTrackMenu(song)
