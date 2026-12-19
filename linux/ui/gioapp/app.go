@@ -103,10 +103,13 @@ type UI struct {
 	suggestionsRect  image.Rectangle
 
 	// panes / player
-	queueOpen      bool
-	lyricsOpen     bool
-	nowPlayingOpen bool
-	npAlpha        float32
+	queueOpen       bool
+	lyricsOpen      bool
+	nowPlayingOpen  bool
+	tunerOpen       bool
+	playerBarRect   image.Rectangle
+	tunerButtonRect image.Rectangle
+	npAlpha         float32
 
 	// lyrics view cache
 	lyricMetrics    map[string][]int
@@ -325,6 +328,7 @@ func (u *UI) Frame(gtx layout.Context) {
 	if snap.Connected && u.npAlpha > 0.999 {
 		u.drawNowPlaying(gtx, snap, th, w, npH)
 		barH := u.playerBarHeight(gtx, h)
+		u.playerBarRect = image.Rect(0, npH, w, h)
 		withRect(gtx, image.Rect(0, npH, w, h), func(g layout.Context) layout.Dimensions {
 			u.drawPlayerBar(g, snap, th, w, barH)
 			return layout.Dimensions{Size: image.Pt(w, barH)}
@@ -346,6 +350,9 @@ func (u *UI) Frame(gtx layout.Context) {
 	}
 	// Menus and modals sit above Now Playing so they can be opened from it.
 	if snap.Connected {
+		if u.tunerOpen {
+			u.drawTunerOverlay(gtx, snap, th, w, h)
+		}
 		if u.trackMenuOpen {
 			u.drawTrackMenuOverlay(gtx, snap, w, h)
 		}
@@ -401,6 +408,9 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 			key.Filter{Name: "2", Required: key.ModShortcut},
 			key.Filter{Name: "3", Required: key.ModShortcut},
 			key.Filter{Name: "B", Required: key.ModShortcut},
+			key.Filter{Name: key.NameUpArrow, Required: key.ModShortcut | key.ModAlt},
+			key.Filter{Name: key.NameDownArrow, Required: key.ModShortcut | key.ModAlt},
+			key.Filter{Name: "0", Required: key.ModShortcut | key.ModAlt},
 		)
 	}
 	for {
@@ -421,6 +431,7 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 			u.nowPlayingOpen = false
 			u.trackMenuOpen = false
 			u.serverMenuOpen = false
+			u.tunerOpen = false
 			u.core.OpenSettings()
 		case ke.Name == key.NameEscape:
 			if u.closeTopModal() {
@@ -429,6 +440,8 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 				u.trackMenuOpen = false
 			} else if u.serverMenuOpen {
 				u.serverMenuOpen = false
+			} else if u.tunerOpen {
+				u.tunerOpen = false
 			} else if u.nowPlayingOpen {
 				u.nowPlayingOpen = false
 			} else if len(u.suggestions) > 0 {
@@ -451,6 +464,18 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 			u.core.ToggleShuffle()
 		case ke.Name == "R" && ke.Modifiers&key.ModShift == 0:
 			u.core.CycleRepeat()
+		case ke.Name == key.NameUpArrow && ke.Modifiers&key.ModAlt != 0:
+			if snap.CurrentSong != nil {
+				u.core.StepPitch(1)
+			}
+		case ke.Name == key.NameDownArrow && ke.Modifiers&key.ModAlt != 0:
+			if snap.CurrentSong != nil {
+				u.core.StepPitch(-1)
+			}
+		case ke.Name == "0" && ke.Modifiers == key.ModShortcut|key.ModAlt:
+			if snap.CurrentSong != nil {
+				u.core.ResetPitch()
+			}
 		case ke.Name == key.NameUpArrow:
 			pct := clamp01(appcore.VolumePercentFromGain(snap.UserVolume) + 0.1)
 			u.core.SetUserVolume(appcore.VolumeGainFromPercent(pct))
@@ -664,6 +689,7 @@ func (u *UI) drawShell(gtx layout.Context, snap appcore.Snapshot, w, h int) {
 
 	// player bar
 	barRect := image.Rect(0, contentH, w, h)
+	u.playerBarRect = barRect
 	withRect(gtx, barRect, func(gtx layout.Context) layout.Dimensions {
 		u.drawPlayerBar(gtx, snap, th, w, barH)
 		return layout.Dimensions{Size: image.Pt(w, barH)}
@@ -1081,6 +1107,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 		if c.clicked {
 			u.serverMenuOpen = !u.serverMenuOpen
 			u.trackMenuOpen = false
+			u.tunerOpen = false
 			u.suggestHidden = true
 			u.suggestions = nil
 		}

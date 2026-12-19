@@ -42,6 +42,7 @@ func (a *App) Logout() {
 		a.crossPlayer.Stop()
 		a.crossPlayer.SetVolume(0)
 	}
+	a.resetPitchLocked()
 	a.fadeSeq++
 	a.crossfadeActive = false
 	a.crossfadePrevSong = nil

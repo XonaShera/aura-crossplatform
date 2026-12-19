@@ -70,11 +70,13 @@ type Player struct {
 	hasEvent bool
 
 	gainBits atomic.Uint64
+	rateBits atomic.Uint64
 }
 
 func New() *Player {
 	p := &Player{state: 1}
 	p.gainBits.Store(math.Float64bits(1))
+	p.rateBits.Store(math.Float64bits(1))
 	return p
 }
 
@@ -333,6 +335,10 @@ type session struct {
 	devMu sync.Mutex
 	dev   pcmDevice
 
+	rateMu          sync.Mutex
+	rateBaseContent int64
+	rateBaseOut     int64
+
 	pauseMu sync.Mutex
 	paused  bool
 	wake    chan struct{}
@@ -350,6 +356,18 @@ func (s *session) device() pcmDevice {
 	return s.dev
 }
 
+func (s *session) devicePositionBytes() (int64, bool) {
+	dev := s.device()
+	if dev == nil {
+		return 0, false
+	}
+	b, err := dev.positionBytes()
+	if err != nil {
+		return 0, false
+	}
+	return b, true
+}
+
 func (s *session) positionMS() int64 {
 	rate := s.sampleRate.Load()
 	if rate <= 0 {
@@ -359,11 +377,11 @@ func (s *session) positionMS() int64 {
 	if s.fake {
 		return base + s.fakePositionSamples.Load()*1000/rate
 	}
-	if dev := s.device(); dev != nil {
-		if playedBytes, err := dev.positionBytes(); err == nil {
-			// 16-bit stereo PCM: 4 bytes per sample frame.
-			return base + playedBytes*1000/(int64(rate)*4)
+	if content, ok := s.contentFramesPlayed(); ok {
+		if content < 0 {
+			content = 0
 		}
+		return content * 1000 / rate
 	}
 	if final := s.finalSamples.Load(); final > 0 {
 		return final * 1000 / rate
@@ -544,7 +562,7 @@ func (s *session) run() {
 		s.runFake(dec, rate)
 		return
 	}
-	s.runReal(dec, rate)
+	s.runReal(newPCMSpeedReader(dec, &s.player.rateBits), rate)
 }
 
 // runFake decodes the whole stream without opening an audio device, mirroring
@@ -596,6 +614,7 @@ func (s *session) runReal(dec pcmStream, rate int) {
 		return
 	}
 	s.setDevice(dev)
+	s.setRateAnchor(s.baseSamples, 0)
 	defer func() {
 		s.setDevice(nil)
 		dev.shutdown()
@@ -631,7 +650,9 @@ func (s *session) runReal(dec pcmStream, rate int) {
 		if eof {
 			if !anyBusy {
 				dev.finish()
-				s.finalSamples.Store(s.decodedSamples.Load())
+				if s.finalSamples.Load() <= s.baseSamples {
+					s.finalSamples.Store(contentSamplesFor(dec, s.baseSamples))
+				}
 				s.reportEOS()
 				return
 			}
@@ -685,8 +706,11 @@ func (s *session) runReal(dec pcmStream, rate int) {
 		if err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				eof = true
+				finalSamples := contentSamplesFor(dec, s.baseSamples)
+				s.decodedSamples.Store(finalSamples)
+				s.finalSamples.Store(finalSamples)
 				if s.durationMS.Load() <= 0 && rate > 0 {
-					s.durationMS.Store(samples * 1000 / int64(rate))
+					s.durationMS.Store(finalSamples * 1000 / int64(rate))
 				}
 			} else if s.ctx.Err() != nil {
 				return

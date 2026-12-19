@@ -331,6 +331,7 @@ func (a *App) crossfadeToNextLocked() bool {
 	}
 	nextPlayer := a.crossPlayer
 	nextPlayer.SetVolume(0)
+	nextPlayer.SetRate(1)
 	if err := nextPlayer.Play(rawURL, headers); err != nil {
 		return false
 	}
@@ -355,6 +356,7 @@ func (a *App) crossfadeToNextLocked() bool {
 	a.fraction = 0
 	current := advanced
 	a.currentSong = &current
+	a.pitchSemitones = 0
 	a.scrobbleSubmitted = false
 	a.durationMS = int64(current.Duration) * 1000
 	a.isPlaying = true
@@ -426,6 +428,9 @@ func (a *App) playCurrentLocked() {
 	}
 	if a.crossfadeActive {
 		a.cancelCrossfadeLocked()
+	}
+	if a.currentSong == nil || a.currentSong.ID != song.ID {
+		a.resetPitchLocked()
 	}
 	a.fadeSeq++
 	a.streamBaseMS = 0
@@ -679,7 +684,8 @@ func (a *App) tickLocked() {
 	}
 	now := time.Now()
 	if now.Before(a.seekGraceUntil) {
-		expected := a.seekTargetMS + int64(now.Sub(a.seekStarted)/time.Millisecond)
+		elapsedMS := float64(now.Sub(a.seekStarted)/time.Millisecond) * PitchRate(a.pitchSemitones)
+		expected := a.seekTargetMS + int64(math.Round(elapsedMS))
 		diff := pos - expected
 		if diff < 0 {
 			diff = -diff

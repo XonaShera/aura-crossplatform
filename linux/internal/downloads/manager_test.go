@@ -1068,14 +1068,17 @@ func TestRemoveClearCompletedAndDeleteAll(t *testing.T) {
 	if err := m.ClearCompleted(); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Jobs()) != 0 {
-		t.Fatalf("jobs after clear = %+v", m.Jobs())
+	if len(m.Jobs()) != 2 {
+		t.Fatalf("completed downloads must survive clear = %+v", m.Jobs())
 	}
-	if _, err := os.Stat(pb); !os.IsNotExist(err) {
-		t.Fatalf("cleared file still exists: %v", err)
+	if _, err := os.Stat(pb); err != nil {
+		t.Fatalf("completed file was removed by ClearCompleted: %v", err)
 	}
-	if _, err := os.Stat(pc); !os.IsNotExist(err) {
-		t.Fatalf("cleared file still exists: %v", err)
+	if _, err := os.Stat(pc); err != nil {
+		t.Fatalf("completed file was removed by ClearCompleted: %v", err)
+	}
+	if _, ok := m.LocalPath("b"); !ok {
+		t.Fatal("completed download b is no longer tracked")
 	}
 
 	if _, err := m.Enqueue(Job{ID: "d", Title: "Track d", Suffix: "mp3"}, srv.URL+"/d", nil); err != nil {

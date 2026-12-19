@@ -679,21 +679,22 @@ func removeOrderID(order []string, id string) []string {
 	return out
 }
 
-// ClearCompleted removes completed, failed and cancelled jobs and deletes
-// their files.
+// ClearCompleted removes only failed and cancelled queue entries. Completed
+// downloads are deliberately kept: they are the user's downloaded library and
+// must remain tracked (use Remove/DeleteAll to delete files).
 func (m *Manager) ClearCompleted() error {
 	m.mu.Lock()
-	var files []string
+	var parts []string
 	kept := m.order[:0]
 	for _, id := range m.order {
 		e, ok := m.jobs[id]
 		if !ok {
 			continue
 		}
-		if e.Status == StatusCompleted || e.Status == StatusFailed || e.Status == StatusCancelled {
+		if e.Status == StatusFailed || e.Status == StatusCancelled {
 			if _, busy := m.active[id]; !busy {
 				if e.FilePath != "" {
-					files = append(files, e.FilePath, e.FilePath+".part")
+					parts = append(parts, e.FilePath+".part")
 				}
 				delete(m.jobs, id)
 				continue
@@ -704,7 +705,7 @@ func (m *Manager) ClearCompleted() error {
 	m.order = kept
 	err := m.saveLocked()
 	m.mu.Unlock()
-	for _, f := range files {
+	for _, f := range parts {
 		_ = os.Remove(f)
 	}
 	return err

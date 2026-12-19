@@ -148,51 +148,23 @@ func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			activeJobs = append(activeJobs, job)
 		}
 	}
-	header := u.pageHeaderWithActions(i18n.T("Downloads"), "", 346, 38, func(gtx layout.Context) layout.Dimensions {
+	header := u.pageHeaderWithActions(i18n.T("Downloads"), "", 180, 38, func(gtx layout.Context) layout.Dimensions {
 		W := gtx.Constraints.Max.X
 		H := gtx.Constraints.Max.Y
 		if W <= 0 {
-			W = gtx.Dp(unit.Dp(346))
+			W = gtx.Dp(unit.Dp(180))
 		}
 		if H <= 0 {
 			H = gtx.Dp(unit.Dp(38))
 		}
-		gap := gtx.Dp(unit.Dp(10))
-		clearW := gtx.Dp(unit.Dp(180))
-		if clearW+gap+gtx.Dp(unit.Dp(100)) > W {
-			clearW = W - gap - gtx.Dp(unit.Dp(100))
-		}
-		if clearW < gtx.Dp(unit.Dp(90)) {
-			clearW = gtx.Dp(unit.Dp(90))
-		}
-		deleteW := W - clearW - gap
-		if deleteW < gtx.Dp(unit.Dp(90)) {
-			deleteW = gtx.Dp(unit.Dp(90))
-		}
-		clearDisabled := total == 0 || stats.Completed == 0
-		withRect(gtx, image.Rect(0, 0, clearW, H), func(bg layout.Context) layout.Dimensions {
-			u.button(bg, "downloads:clear-completed", buttonSpec{
-				Label:    i18n.T("Clear completed"),
-				W:        clearW,
-				H:        H,
-				Flat:     true,
-				Disabled: clearDisabled,
-				TextSize: 14,
-			}, th, func() {
-				u.downloadsConfirmDeleteAll = false
-				u.downloadConfirmFileID = ""
-				u.core.DownloadClearCompleted()
-			})
-			return layout.Dimensions{Size: image.Pt(clearW, H)}
-		})
 		deleteLabel := i18n.T("Delete all")
 		if u.downloadsConfirmDeleteAll {
 			deleteLabel = i18n.T("Confirm?")
 		}
-		withRect(gtx, image.Rect(clearW+gap, 0, W, H), func(bg layout.Context) layout.Dimensions {
+		withRect(gtx, image.Rect(0, 0, W, H), func(bg layout.Context) layout.Dimensions {
 			u.button(bg, "downloads:delete-all", buttonSpec{
 				Label:    deleteLabel,
-				W:        deleteW,
+				W:        W,
 				H:        H,
 				Accent:   u.downloadsConfirmDeleteAll,
 				Flat:     !u.downloadsConfirmDeleteAll,
@@ -208,10 +180,11 @@ func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 					u.downloadConfirmFileID = ""
 				}
 			})
-			return layout.Dimensions{Size: image.Pt(deleteW, H)}
+			return layout.Dimensions{Size: image.Pt(W, H)}
 		})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	})
+
 	children := []layout.Widget{header}
 	if total == 0 || (len(activeJobs) == 0 && len(downloadedSongs) == 0) {
 		children = append(children, u.downloadsEmptyWidget(th))

@@ -11,7 +11,9 @@ package audio
 
 typedef struct {
 	GstElement *playbin;
+	GstElement *pitch;
 	gchar *headers;
+	double rate;
 } AuraPlayer;
 
 static void aura_free_headers(gpointer data, GClosure *closure) {
@@ -70,8 +72,16 @@ void *aura_player_new(const char *uri, const char *headers, double volume, int f
 	AuraPlayer *p = g_new0(AuraPlayer, 1);
 	p->playbin = playbin;
 	p->headers = g_strdup(headers ? headers : "");
+	p->rate = 1.0;
 	g_signal_connect_data(playbin, "source-setup", G_CALLBACK(aura_source_setup),
 		g_strdup(p->headers), aura_free_headers, 0);
+	GstElement *pitch = gst_element_factory_make("pitch", "aura-pitch");
+	if (pitch) {
+		gst_object_ref_sink(pitch);
+		g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
+		g_object_set(G_OBJECT(playbin), "audio-filter", pitch, NULL);
+		p->pitch = pitch;
+	}
 	g_object_set(G_OBJECT(playbin), "uri", uri, "volume", volume, NULL);
 	GstElement *video = gst_element_factory_make("fakesink", NULL);
 	if (video) {
@@ -94,6 +104,9 @@ void aura_player_free(void *ptr) {
 	if (p->playbin) {
 		gst_element_set_state(p->playbin, GST_STATE_NULL);
 		gst_object_unref(p->playbin);
+	}
+	if (p->pitch) {
+		gst_object_unref(p->pitch);
 	}
 	g_free(p->headers);
 	g_free(p);
@@ -150,6 +163,19 @@ void aura_player_set_volume(void *ptr, double volume) {
 		return;
 	}
 	g_object_set(G_OBJECT(p->playbin), "volume", volume, NULL);
+}
+
+int aura_player_set_rate(void *ptr, double rate) {
+	AuraPlayer *p = (AuraPlayer *)ptr;
+	if (!p) {
+		return 0;
+	}
+	p->rate = rate;
+	if (!p->pitch) {
+		return 0;
+	}
+	g_object_set(G_OBJECT(p->pitch), "rate", rate, NULL);
+	return 1;
 }
 
 int aura_player_seek(void *ptr, double seconds) {
@@ -248,6 +274,7 @@ import "C"
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"unsafe"
@@ -269,15 +296,18 @@ type Event struct {
 }
 
 type Player struct {
-	mu      sync.Mutex
-	ptr     unsafe.Pointer
-	volume  float64
-	fake    bool
-	headers string
+	mu               sync.Mutex
+	ptr              unsafe.Pointer
+	volume           float64
+	rate             float64
+	segBaseRawMS     int64
+	segBaseContentMS int64
+	fake             bool
+	headers          string
 }
 
 func New() *Player {
-	return &Player{volume: 1}
+	return &Player{volume: 1, rate: 1}
 }
 
 func encodeHeaders(headers map[string]string) string {
@@ -343,7 +373,10 @@ func (p *Player) Play(uri string, headers map[string]string) error {
 		C.aura_player_set_uri(p.ptr, cURI)
 		C.free(unsafe.Pointer(cURI))
 	}
+	C.aura_player_set_rate(p.ptr, C.double(p.rate))
 	C.aura_player_set_state(p.ptr, 4)
+	p.segBaseRawMS = 0
+	p.segBaseContentMS = 0
 	return nil
 }
 
@@ -369,6 +402,8 @@ func (p *Player) Stop() {
 	if p.ptr != nil {
 		C.aura_player_set_state(p.ptr, 1)
 	}
+	p.segBaseRawMS = 0
+	p.segBaseContentMS = 0
 }
 
 func (p *Player) Close() {
@@ -380,13 +415,59 @@ func (p *Player) Close() {
 	}
 }
 
+// SetRate changes varispeed playback speed and pitch together. The pitch
+// element shortens/lengthens GStreamer's timeline, so positions are mapped
+// between source content time and the filtered output timeline.
+func (p *Player) SetRate(rate float64) {
+	rate = clampPlaybackRate(rate)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if rate == p.rate {
+		return
+	}
+	if p.ptr != nil {
+		if raw := int64(C.aura_player_position_ms(p.ptr)); raw >= 0 {
+			p.segBaseContentMS = p.contentPositionLocked(raw)
+			p.segBaseRawMS = raw
+		}
+	}
+	p.rate = rate
+	if p.ptr != nil {
+		C.aura_player_set_rate(p.ptr, C.double(rate))
+	}
+}
+
+func (p *Player) contentPositionLocked(rawMS int64) int64 {
+	if rawMS < 0 {
+		return -1
+	}
+	if rawMS < p.segBaseRawMS {
+		rawMS = p.segBaseRawMS
+	}
+	content := p.segBaseContentMS + int64(math.Round(float64(rawMS-p.segBaseRawMS)*p.rate))
+	if content < 0 {
+		content = 0
+	}
+	return content
+}
+
 func (p *Player) Seek(seconds float64) bool {
+	if seconds < 0 {
+		seconds = 0
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.ptr == nil {
 		return false
 	}
-	return C.aura_player_seek(p.ptr, C.double(seconds)) != 0
+	targetMS := int64(math.Round(seconds * 1000))
+	outputMS := int64(math.Round(float64(targetMS) / p.rate))
+	if C.aura_player_seek(p.ptr, C.double(float64(outputMS)/1000)) == 0 {
+		return false
+	}
+	p.segBaseRawMS = outputMS
+	p.segBaseContentMS = targetMS
+	return true
 }
 
 func (p *Player) PositionMS() int64 {
@@ -395,7 +476,7 @@ func (p *Player) PositionMS() int64 {
 	if p.ptr == nil {
 		return -1
 	}
-	return int64(C.aura_player_position_ms(p.ptr))
+	return p.contentPositionLocked(int64(C.aura_player_position_ms(p.ptr)))
 }
 
 func (p *Player) DurationMS() int64 {
@@ -404,7 +485,11 @@ func (p *Player) DurationMS() int64 {
 	if p.ptr == nil {
 		return -1
 	}
-	return int64(C.aura_player_duration_ms(p.ptr))
+	raw := int64(C.aura_player_duration_ms(p.ptr))
+	if raw < 0 {
+		return -1
+	}
+	return int64(math.Round(float64(raw) * p.rate))
 }
 
 func (p *Player) State() int {

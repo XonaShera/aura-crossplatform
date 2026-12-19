@@ -40,6 +40,7 @@ func (u *UI) toggleQueue() {
 	}
 	u.serverMenuOpen = false
 	u.trackMenuOpen = false
+	u.tunerOpen = false
 }
 
 func (u *UI) toggleLyrics() {
@@ -50,6 +51,7 @@ func (u *UI) toggleLyrics() {
 	}
 	u.serverMenuOpen = false
 	u.trackMenuOpen = false
+	u.tunerOpen = false
 }
 
 func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int) {
@@ -87,99 +89,167 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 	if !showText {
 		infoW = minInt(flank, coverSize+8)
 	}
-	nestedBarClick := false
 	withRect(gtx, image.Rect(pad, 0, pad+infoW, H), func(g layout.Context) layout.Dimensions {
-		_, c := u.clickable(g, "bar:info", func(ig layout.Context) layout.Dimensions {
-			song := snap.CurrentSong
-			title := i18n.T("Nothing playing")
-			artist := i18n.T("Pick a track to start listening")
-			coverTitle, coverKey, coverID := "Aura", "Aura", ""
-			if song != nil {
-				title = song.Title
-				if title == "" {
-					title = i18n.T("Unknown title")
-				}
-				artist = song.Artist
-				if artist == "" {
-					artist = i18n.T("Unknown artist")
-				}
-				coverTitle = song.Album
-				if coverTitle == "" {
-					coverTitle = title
-				}
-				coverKey = song.AlbumID
-				if coverKey == "" {
-					coverKey = song.ID
-				}
-				coverID = appcore.CoverIDForSong(*song)
+		song := snap.CurrentSong
+		title := i18n.T("Nothing playing")
+		artist := i18n.T("Pick a track to start listening")
+		coverTitle, coverKey, coverID := "Aura", "Aura", ""
+		if song != nil {
+			title = song.Title
+			if title == "" {
+				title = i18n.T("Unknown title")
 			}
-			cy := (H - coverSize) / 2
-			fillRRect(ig, image.Rect(2, cy+3, coverSize+2, cy+coverSize+3), gtx.Dp(unit.Dp(10)), color.NRGBA{R: 0, G: 0, B: 0, A: 0x50})
-			withRect(ig, image.Rect(0, cy, coverSize, cy+coverSize), func(cg layout.Context) layout.Dimensions {
+			artist = song.Artist
+			if artist == "" {
+				artist = i18n.T("Unknown artist")
+			}
+			coverTitle = song.Album
+			if coverTitle == "" {
+				coverTitle = title
+			}
+			coverKey = song.AlbumID
+			if coverKey == "" {
+				coverKey = song.ID
+			}
+			coverID = appcore.CoverIDForSong(*song)
+		}
+		cy := (H - coverSize) / 2
+		fillRRect(g, image.Rect(2, cy+3, coverSize+2, cy+coverSize+3), gtx.Dp(unit.Dp(10)), color.NRGBA{R: 0, G: 0, B: 0, A: 0x50})
+		if song != nil {
+			withRect(g, image.Rect(0, cy, coverSize, cy+coverSize), func(cg layout.Context) layout.Dimensions {
+				_, c := u.clickable(cg, "bar:cover", func(ig layout.Context) layout.Dimensions {
+					u.drawCover(ig, coverTitle, coverKey, coverID, coverSize, gtx.Dp(unit.Dp(9)))
+					return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
+				}, nil)
+				if c.rightClicked {
+					u.openTrackMenu(*song)
+				}
+				if c.clicked {
+					u.openSongAlbum(*song)
+				}
+				return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
+			})
+		} else {
+			withRect(g, image.Rect(0, cy, coverSize, cy+coverSize), func(cg layout.Context) layout.Dimensions {
 				u.drawCover(cg, coverTitle, coverKey, coverID, coverSize, gtx.Dp(unit.Dp(9)))
 				return layout.Dimensions{Size: image.Pt(coverSize, coverSize)}
 			})
-			if showText {
-				tx := coverSize + gtx.Dp(unit.Dp(14))
-				textW := gtx.Dp(unit.Dp(200))
-				u.drawTextRow(ig, image.Rect(tx, H/2-gtx.Sp(15), tx+textW, H/2+gtx.Sp(2)), title, textOptions{size: 15, color: colText, bold: true})
-				artistRect := image.Rect(tx, H/2+gtx.Sp(3), tx+textW, H/2+gtx.Sp(21))
-				if song != nil {
-					if u.drawArtistLine(ig, "bar:now:artists", u.songArtistRefs(*song, snap), artistRect, 13, colTextDim, th.accent) {
-						nestedBarClick = true
-					}
+		}
+		if showText {
+			tx := coverSize + gtx.Dp(unit.Dp(14))
+			heartSize := 26
+			heartGap := gtx.Dp(unit.Dp(10))
+			maxTextW := infoW - tx - heartGap - heartSize - gtx.Dp(unit.Dp(2))
+			if maxTextW > gtx.Dp(unit.Dp(200)) {
+				maxTextW = gtx.Dp(unit.Dp(200))
+			}
+			if maxTextW < 0 {
+				maxTextW = 0
+			}
+			artistDisplay := artist
+			if song != nil {
+				refs := u.songArtistRefs(*song, snap)
+				if len(refs) == 0 {
+					artistDisplay = i18n.T("Unknown artist")
 				} else {
-					u.drawTextRow(ig, artistRect, artist, textOptions{size: 13, color: colTextDim})
-				}
-				heartSize := 26
-				hx := tx + textW + gtx.Dp(unit.Dp(4))
-				if hx+heartSize <= infoW {
-					withRect(ig, image.Rect(hx, (H-heartSize)/2, hx+heartSize, (H+heartSize)/2), func(hg layout.Context) layout.Dimensions {
-						starred := false
-						if song != nil {
-							if v, ok := snap.FavOverrides[song.ID]; ok {
-								starred = v
-							} else {
-								starred = song.Starred != ""
-							}
+					names := make([]string, 0, len(refs))
+					for _, ref := range refs {
+						if ref.Name != "" {
+							names = append(names, ref.Name)
 						}
-						tint := colTextDim
-						if starred {
-							tint = th.accent
-						}
-						_, hc := u.clickable(hg, "bar:fav", func(fg layout.Context) layout.Dimensions {
-							if starred {
-								hr := image.Rect((heartSize-16)/2, (heartSize-16)/2, (heartSize+16)/2, (heartSize+16)/2)
-								drawHeartFilled(fg, hr, tint)
-							} else {
-								u.drawIconTintCentered(fg, image.Rect(0, 0, heartSize, heartSize), "heart", 16, tint)
-							}
-							return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
-						}, func(fg layout.Context, sz image.Point, c *clickArea) {
-							if c.hovered {
-								fillRRect(fg, image.Rectangle{Max: sz}, heartSize/2, whiteA(0x14))
-							}
-						})
-						if hc.clicked && song != nil && song.ID != "" {
-							nestedBarClick = true
-							u.core.ToggleFavorite(*song)
-						}
-						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
-					})
+					}
+					if len(names) == 0 {
+						artistDisplay = i18n.T("Unknown artist")
+					} else {
+						artistDisplay = strings.Join(names, "; ")
+					}
 				}
 			}
-			return layout.Dimensions{Size: image.Pt(infoW, H)}
-		}, nil)
-		if c.rightClicked && snap.CurrentSong != nil {
-			u.openTrackMenu(*snap.CurrentSong)
-		}
-		if c.clicked && !nestedBarClick {
-			u.nowPlayingOpen = true
-			u.core.EnsureLyrics()
+			titleOpt := textOptions{size: 15, color: colText, bold: true, maxLines: 1, truncate: true}
+			artistMeasureOpt := textOptions{size: 13, color: colTextDim, maxLines: 1, truncate: true}
+			titleW := u.measureTextExtent(g, title, maxTextW, titleOpt).X
+			if titleW <= 0 || titleW > maxTextW {
+				titleW = maxTextW
+			}
+			artistW := u.measureTextExtent(g, artistDisplay, maxTextW, artistMeasureOpt).X
+			if artistW < 0 || artistW > maxTextW {
+				artistW = maxTextW
+			}
+			textW := maxInt(titleW, artistW)
+			minTextW := gtx.Dp(unit.Dp(24))
+			if textW < minTextW {
+				textW = minInt(maxTextW, minTextW)
+			}
+			titleY0 := H/2 - gtx.Sp(15)
+			titleY1 := H/2 + gtx.Sp(2)
+			if song != nil && titleW > 0 {
+				titleRect := image.Rect(tx, titleY0, tx+titleW, titleY1)
+				withRect(g, titleRect, func(tg layout.Context) layout.Dimensions {
+					_, c := u.clickable(tg, "bar:title", func(ig layout.Context) layout.Dimensions {
+						col := colText
+						if u.clickState("bar:title").hovered {
+							col = th.accent
+						}
+						u.drawTextRow(ig, image.Rect(0, 0, titleRect.Dx(), titleRect.Dy()), title, textOptions{size: 15, color: col, bold: true})
+						return layout.Dimensions{Size: titleRect.Size()}
+					}, nil)
+					if c.rightClicked {
+						u.openTrackMenu(*song)
+					}
+					if c.clicked {
+						u.openSongAlbum(*song)
+					}
+					return layout.Dimensions{Size: titleRect.Size()}
+				})
+			} else {
+				u.drawTextRow(g, image.Rect(tx, titleY0, tx+maxInt(textW, titleW), titleY1), title, textOptions{size: 15, color: colText, bold: true, maxLines: 1, truncate: true})
+			}
+			artistRect := image.Rect(tx, H/2+gtx.Sp(3), tx+textW, H/2+gtx.Sp(21))
+			if song != nil {
+				u.drawArtistLine(g, "bar:now:artists", u.songArtistRefs(*song, snap), artistRect, 13, colTextDim, th.accent)
+			} else {
+				u.drawTextRow(g, artistRect, artist, textOptions{size: 13, color: colTextDim, maxLines: 1, truncate: true})
+			}
+			hx := tx + textW + heartGap
+			if hx+heartSize > infoW {
+				hx = infoW - heartSize
+			}
+			if hx >= tx && hx+heartSize <= infoW {
+				withRect(g, image.Rect(hx, (H-heartSize)/2, hx+heartSize, (H+heartSize)/2), func(hg layout.Context) layout.Dimensions {
+					starred := false
+					if song != nil {
+						if v, ok := snap.FavOverrides[song.ID]; ok {
+							starred = v
+						} else {
+							starred = song.Starred != ""
+						}
+					}
+					tint := colTextDim
+					if starred {
+						tint = th.accent
+					}
+					_, hc := u.clickable(hg, "bar:fav", func(fg layout.Context) layout.Dimensions {
+						if starred {
+							hr := image.Rect((heartSize-16)/2, (heartSize-16)/2, (heartSize+16)/2, (heartSize+16)/2)
+							drawHeartFilled(fg, hr, tint)
+						} else {
+							u.drawIconTintCentered(fg, image.Rect(0, 0, heartSize, heartSize), "heart", 16, tint)
+						}
+						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
+					}, func(fg layout.Context, sz image.Point, c *clickArea) {
+						if c.hovered {
+							fillRRect(fg, image.Rectangle{Max: sz}, heartSize/2, whiteA(0x14))
+						}
+					})
+					if hc.clicked && song != nil && song.ID != "" {
+						u.core.ToggleFavorite(*song)
+					}
+					return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
+				})
+			}
 		}
 		return layout.Dimensions{Size: image.Pt(infoW, H)}
 	})
-
 	// --- Centre: transport + scrubber ---
 	centerX := pad + flank + gtx.Dp(unit.Dp(16))
 	centerW := W - 2*(pad+flank+gtx.Dp(unit.Dp(16)))
@@ -279,6 +349,18 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 		fn     func()
 	}{
 		{"player:lyrics", "lyrics", u.lyricsOpen || u.nowPlayingOpen, func() { u.toggleLyrics() }},
+		{"player:tuner", "tuner", u.tunerOpen || snap.PitchSemitones != 0, func() {
+			if snap.CurrentSong == nil {
+				return
+			}
+			u.tunerOpen = !u.tunerOpen
+			if u.tunerOpen {
+				u.serverMenuOpen = false
+				u.trackMenuOpen = false
+				u.suggestHidden = true
+				u.suggestions = nil
+			}
+		}},
 		{"player:queue", "queue", u.queueOpen, func() { u.toggleQueue() }},
 		{"player:fullscreen", "fullscreen", u.nowPlayingOpen, func() {
 			if u.nowPlayingOpen {
@@ -300,7 +382,11 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 		if it.active {
 			tint = th.accent
 		}
-		u.placedButton(gtx, it.key, image.Rect(gx, gy, gx+rightBtn, gy+rightBtn), buttonSpec{Icon: it.icon, IconSize: 19, W: rightBtn, H: rightBtn, Flat: true, HasIconTint: true, IconTint: tint}, th, it.fn)
+		btnRect := image.Rect(gx, gy, gx+rightBtn, gy+rightBtn)
+		if it.key == "player:tuner" {
+			u.tunerButtonRect = btnRect.Add(u.playerBarRect.Min)
+		}
+		u.placedButton(gtx, it.key, btnRect, buttonSpec{Icon: it.icon, IconSize: 19, W: rightBtn, H: rightBtn, Flat: true, HasIconTint: true, IconTint: tint}, th, it.fn)
 		gx += rightBtn
 		if i != len(icons)-1 {
 			gx += rightGap

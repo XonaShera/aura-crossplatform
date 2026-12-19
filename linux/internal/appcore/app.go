@@ -129,6 +129,7 @@ type Snapshot struct {
 	Fraction                  float64
 	UserVolume                float64
 	OutputVolume              float64
+	PitchSemitones            int
 	CrossfadeActive           bool
 	Lyrics                    LyricsState
 	LyricsActive              bool
@@ -232,6 +233,7 @@ type App struct {
 	queueView         []subsonic.Song
 	userVolume        float64
 	outputVolume      float64
+	pitchSemitones    int
 	fadeSeq           uint64
 	trackLoaded       bool
 	crossfadeActive   bool
@@ -528,6 +530,7 @@ func (a *App) Snapshot() Snapshot {
 		Fraction:               a.fraction,
 		UserVolume:             a.userVolume,
 		OutputVolume:           a.outputVolume,
+		PitchSemitones:         a.pitchSemitones,
 		CrossfadeActive:        a.crossfadeActive,
 		Lyrics:                 lyricsState,
 		LyricsActive:           a.lyricsActive,
@@ -962,6 +965,7 @@ func (a *App) onServerSwitchedLocked(srv subsonic.Server) {
 	if a.crossPlayer != nil {
 		a.crossPlayer.Stop()
 	}
+	a.resetPitchLocked()
 	a.crossfadeActive = false
 	a.fadeSeq++
 	a.currentSong = nil

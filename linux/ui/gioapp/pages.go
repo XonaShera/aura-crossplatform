@@ -377,6 +377,7 @@ func (u *UI) openTrackMenu(song subsonic.Song) {
 	pos := image.Pt(int(u.rootPointer.pos.X), int(u.rootPointer.pos.Y))
 	u.trackMenuPos = pos
 	u.serverMenuOpen = false
+	u.tunerOpen = false
 	u.suggestHidden = true
 	u.suggestions = nil
 }
