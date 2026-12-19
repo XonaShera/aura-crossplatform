@@ -14,9 +14,13 @@ import (
 // openDiscordPipe opens a Discord Windows IPC named pipe.
 //
 // We use raw CreateFile (instead of os.OpenFile, which passes mode 0 and makes
-// Go pass FILE_ATTRIBUTE_READONLY) and wrap the synchronous handle with
-// os.NewFile. os.File.Close cancels pending pipe I/O, so the reader goroutine
-// cannot keep Close blocked.
+// Go pass FILE_ATTRIBUTE_READONLY). The handle must be opened with
+// FILE_FLAG_OVERLAPPED: on a synchronous pipe handle Windows serializes I/O,
+// so a pending ReadFile in the reader goroutine blocks the SET_ACTIVITY
+// WriteFile and Discord never receives an update. With FILE_FLAG_OVERLAPPED,
+// os.NewFile attaches the handle to Go's runtime poller, making concurrent
+// reads/writes truly asynchronous and letting os.File.Close cancel a pending
+// read.
 func openDiscordPipe(path string) (io.ReadWriteCloser, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -30,7 +34,7 @@ func openDiscordPipe(path string) (io.ReadWriteCloser, error) {
 			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
 			nil,
 			windows.OPEN_EXISTING,
-			0,
+			windows.FILE_FLAG_OVERLAPPED,
 			0,
 		)
 		if err == nil {
