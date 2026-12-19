@@ -71,6 +71,7 @@ type Player struct {
 
 	gainBits atomic.Uint64
 	rateBits atomic.Uint64
+	eq       atomic.Pointer[eqSettings]
 }
 
 func New() *Player {
@@ -106,6 +107,12 @@ func (p *Player) gain() float64 {
 	return math.Float64frombits(p.gainBits.Load())
 }
 
+// SetEqualizer updates the five-band equalizer gains (dB, -12..12). Safe to
+// call from any goroutine while playback is running.
+func (p *Player) SetEqualizer(gains []float64) {
+	p.eq.Store(newEQSettings(gains))
+}
+
 func isFileURI(uri string) bool {
 	u, err := url.Parse(uri)
 	return err == nil && strings.EqualFold(u.Scheme, "file")
@@ -115,10 +122,10 @@ func (p *Player) Play(uri string, headers map[string]string) error {
 	return p.start(uri, headers, 0, false)
 }
 
-func (p *Player) start(uri string, headers map[string]string, startSamples int64, paused bool) error {
+func (p *Player) start(uri string, headers map[string]string, startMS int64, paused bool) error {
 	hdr := sanitizeHeaders(headers)
-	if startSamples < 0 {
-		startSamples = 0
+	if startMS < 0 {
+		startMS = 0
 	}
 
 	p.mu.Lock()
@@ -141,18 +148,18 @@ func (p *Player) start(uri string, headers map[string]string, startSamples int64
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{
-		id:           id,
-		uri:          uri,
-		headers:      hdr,
-		fake:         fake,
-		player:       p,
-		ctx:          ctx,
-		cancel:       cancel,
-		done:         make(chan struct{}),
-		wake:         make(chan struct{}),
-		startSamples: startSamples,
-		local:        isFileURI(uri),
-		paused:       paused,
+		id:      id,
+		uri:     uri,
+		headers: hdr,
+		fake:    fake,
+		player:  p,
+		ctx:     ctx,
+		cancel:  cancel,
+		done:    make(chan struct{}),
+		wake:    make(chan struct{}),
+		startMS: startMS,
+		local:   isFileURI(uri),
+		paused:  paused,
 	}
 
 	p.mu.Lock()
@@ -223,32 +230,24 @@ func (p *Player) Close() {
 	p.stopAndWait()
 }
 
-// Seek is supported for local file:// sources by restarting the decoder from
-// the target position. Network streams return false so callers use the
-// server-side timeOffset fallback.
+// Seek restarts the current stream from the target position. Local files
+// reopen at the target frame; network streams reopen and decode/discard PCM up
+// to the target, since direct raw streams (notably MP3 and lossless FLAC)
+// ignore the Subsonic timeOffset parameter.
 func (p *Player) Seek(seconds float64) bool {
 	if seconds < 0 {
 		seconds = 0
 	}
 	p.mu.Lock()
 	s := p.sess
-	if s == nil || !s.local {
-		p.mu.Unlock()
-		return false
-	}
-	rate := s.sampleRate.Load()
-	if rate <= 0 {
+	if s == nil {
 		p.mu.Unlock()
 		return false
 	}
 	paused := p.state == 3
 	uri, headers := s.uri, s.headers
 	p.mu.Unlock()
-	target := int64(seconds * float64(rate))
-	if target < 0 {
-		target = 0
-	}
-	return p.start(uri, headers, target, paused) == nil
+	return p.start(uri, headers, int64(math.Round(seconds*1000)), paused) == nil
 }
 
 func (p *Player) PositionMS() int64 {
@@ -323,8 +322,8 @@ type session struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 
-	startSamples int64
-	baseSamples  int64
+	startMS     int64
+	baseSamples int64
 
 	sampleRate          atomic.Int64
 	durationMS          atomic.Int64
@@ -537,8 +536,12 @@ func (s *session) run() {
 	}
 	sn.Release()
 
-	if s.startSamples > 0 {
-		skipBytes := s.startSamples * 4 // 16-bit stereo PCM: 4 bytes per frame
+	if s.startMS > 0 {
+		targetSamples := (s.startMS*int64(rate) + 500) / 1000
+		// Report the target position while decoding/discarding the stream, so
+		// the UI stays on the seeked time even if the skip takes a moment.
+		s.baseSamples = targetSamples
+		skipBytes := targetSamples * 4 // 16-bit stereo PCM: 4 bytes per frame
 		skipped, skipErr := io.CopyN(io.Discard, dec, skipBytes)
 		s.baseSamples = skipped / 4
 		if skipErr != nil {
@@ -615,6 +618,7 @@ func (s *session) runReal(dec pcmStream, rate int) {
 	}
 	s.setDevice(dev)
 	s.setRateAnchor(s.baseSamples, 0)
+	eq := newPCMEqualizer(rate, &s.player.eq)
 	defer func() {
 		s.setDevice(nil)
 		dev.shutdown()
@@ -692,7 +696,7 @@ func (s *session) runReal(dec pcmStream, rate int) {
 				}
 				samples += int64(n / 4)
 				s.decodedSamples.Store(samples)
-				applyGain(buf[:n], s.player.gain())
+				eq.process(buf[:n], s.player.gain())
 				if werr := dev.prepareWrite(slot, n); werr != nil {
 					if s.ctx.Err() != nil {
 						return

@@ -162,6 +162,8 @@ type Config struct {
 	LyricsServerUser       string            `json:"lyrics_server_user,omitempty"`
 	DiscordEnabled         bool              `json:"discord_enabled"`
 	DiscordClientID        string            `json:"discord_client_id,omitempty"`
+	EQPreset               string            `json:"eq_preset,omitempty"`
+	EQCustomBands          []float64         `json:"eq_custom_bands,omitempty"`
 }
 
 func Default() Config {
@@ -192,6 +194,8 @@ func Default() Config {
 		CoverSize:           "large",
 		MixPreferences:      DefaultMixPreferences(),
 		DiscordEnabled:      true,
+		EQPreset:            EqualizerDefaultPreset,
+		EQCustomBands:       []float64{0, 0, 0, 0, 0},
 	}
 }
 
@@ -202,6 +206,8 @@ func normalizeConfig(c *Config) {
 	if c.MixPreferences.Length <= 0 {
 		c.MixPreferences.Length = DefaultMixPreferences().Length
 	}
+	c.EQPreset = NormalizeEQPreset(c.EQPreset)
+	c.EQCustomBands = NormalizeEQGains(c.EQCustomBands)
 }
 
 type Store struct {
@@ -254,6 +260,7 @@ func (s *Store) Snapshot() Config {
 	out.Servers = append([]subsonic.Server(nil), s.cfg.Servers...)
 	out.LastQueue = append([]subsonic.Song(nil), s.cfg.LastQueue...)
 	out.HomeSectionOrder = cloneStrings(s.cfg.HomeSectionOrder)
+	out.EQCustomBands = append([]float64(nil), s.cfg.EQCustomBands...)
 	out.SelectedMusicFolderIDs = cloneInts(s.cfg.SelectedMusicFolderIDs)
 	out.MixPreferences.Genres = cloneStrings(s.cfg.MixPreferences.Genres)
 	out.MixPreferences.ExcludedGenres = cloneStrings(s.cfg.MixPreferences.ExcludedGenres)
@@ -266,6 +273,19 @@ func (s *Store) Update(fn func(*Config)) error {
 	defer s.mu.Unlock()
 	fn(&s.cfg)
 	normalizeConfig(&s.cfg)
+	return s.writeLocked()
+}
+
+// UpdateMemory applies a change without writing config.json. It is used while
+// dragging an equalizer band; call Update with a no-op to persist it on release.
+func (s *Store) UpdateMemory(fn func(*Config)) {
+	s.mu.Lock()
+	fn(&s.cfg)
+	normalizeConfig(&s.cfg)
+	s.mu.Unlock()
+}
+
+func (s *Store) writeLocked() error {
 	data, err := json.MarshalIndent(s.cfg, "", "  ")
 	if err != nil {
 		return err

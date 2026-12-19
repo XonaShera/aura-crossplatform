@@ -56,6 +56,7 @@ type Player struct {
 
 	gainBits atomic.Uint64
 	rateBits atomic.Uint64
+	eq       atomic.Pointer[eqSettings]
 }
 
 func New() *Player {
@@ -89,6 +90,12 @@ func (p *Player) SetVolume(volume float64) {
 
 func (p *Player) gain() float64 {
 	return math.Float64frombits(p.gainBits.Load())
+}
+
+// SetEqualizer updates the five-band equalizer gains (dB, -12..12). Safe to
+// call from any goroutine while playback is running.
+func (p *Player) SetEqualizer(gains []float64) {
+	p.eq.Store(newEQSettings(gains))
 }
 
 func isFileURI(uri string) bool {
@@ -582,6 +589,7 @@ func (s *session) runReal(dec pcmStream, rate int) {
 	}
 	s.dev.Store(dev)
 	s.setRateAnchor(s.baseSamples, 0)
+	eq := newPCMEqualizer(rate, &s.player.eq)
 	defer func() {
 		dev.shutdown()
 		s.dev.Store(nil)
@@ -658,7 +666,7 @@ func (s *session) runReal(dec pcmStream, rate int) {
 				}
 				samples += int64(n / 4)
 				s.decodedSamples.Store(samples)
-				applyGain(buf[:n], s.player.gain())
+				eq.process(buf[:n], s.player.gain())
 				if werr := dev.prepareWrite(slot, n); werr != nil {
 					if s.ctx.Err() != nil {
 						return

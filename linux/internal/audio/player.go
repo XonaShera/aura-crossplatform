@@ -11,9 +11,12 @@ package audio
 
 typedef struct {
 	GstElement *playbin;
+	GstElement *audio_filter;
 	GstElement *pitch;
+	GstElement *eq;
 	gchar *headers;
 	double rate;
+	gboolean bin_filter;
 } AuraPlayer;
 
 static void aura_free_headers(gpointer data, GClosure *closure) {
@@ -76,11 +79,65 @@ void *aura_player_new(const char *uri, const char *headers, double volume, int f
 	g_signal_connect_data(playbin, "source-setup", G_CALLBACK(aura_source_setup),
 		g_strdup(p->headers), aura_free_headers, 0);
 	GstElement *pitch = gst_element_factory_make("pitch", "aura-pitch");
+	GstElement *eq = gst_element_factory_make("equalizer-10bands", "aura-eq");
+	if (pitch && eq) {
+		GstElement *bin = gst_bin_new("aura-audio-filter");
+		if (bin) {
+			gst_object_ref_sink(bin);
+			gst_bin_add_many(GST_BIN(bin), pitch, eq, NULL);
+			gboolean ok = gst_element_link(pitch, eq);
+			GstPad *sinkpad = ok ? gst_element_get_static_pad(pitch, "sink") : NULL;
+			GstPad *srcpad = ok ? gst_element_get_static_pad(eq, "src") : NULL;
+			GstPad *gsink = sinkpad ? gst_ghost_pad_new("sink", sinkpad) : NULL;
+			GstPad *gsrc = srcpad ? gst_ghost_pad_new("src", srcpad) : NULL;
+			if (sinkpad) {
+				gst_object_unref(sinkpad);
+			}
+			if (srcpad) {
+				gst_object_unref(srcpad);
+			}
+			if (gsink && gsrc) {
+				gst_element_add_pad(bin, gsink);
+				gst_element_add_pad(bin, gsrc);
+				g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
+				g_object_set(G_OBJECT(eq),
+					"band1", 0.0, "band3", 0.0, "band5", 0.0, "band7", 0.0, "band9", 0.0, NULL);
+				g_object_set(G_OBJECT(playbin), "audio-filter", bin, NULL);
+				p->audio_filter = bin;
+				p->pitch = pitch;
+				p->eq = eq;
+				p->bin_filter = TRUE;
+				pitch = NULL;
+				eq = NULL;
+			} else {
+				if (gsink) {
+					gst_object_unref(gsink);
+				}
+				if (gsrc) {
+					gst_object_unref(gsrc);
+				}
+				gst_object_unref(bin);
+				pitch = NULL;
+				eq = NULL;
+			}
+		}
+	}
 	if (pitch) {
 		gst_object_ref_sink(pitch);
 		g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
 		g_object_set(G_OBJECT(playbin), "audio-filter", pitch, NULL);
 		p->pitch = pitch;
+	}
+	if (eq) {
+		if (!p->pitch) {
+			gst_object_ref_sink(eq);
+			g_object_set(G_OBJECT(eq),
+				"band1", 0.0, "band3", 0.0, "band5", 0.0, "band7", 0.0, "band9", 0.0, NULL);
+			g_object_set(G_OBJECT(playbin), "audio-filter", eq, NULL);
+			p->eq = eq;
+		} else {
+			gst_object_unref(eq);
+		}
 	}
 	g_object_set(G_OBJECT(playbin), "uri", uri, "volume", volume, NULL);
 	GstElement *video = gst_element_factory_make("fakesink", NULL);
@@ -105,8 +162,15 @@ void aura_player_free(void *ptr) {
 		gst_element_set_state(p->playbin, GST_STATE_NULL);
 		gst_object_unref(p->playbin);
 	}
-	if (p->pitch) {
-		gst_object_unref(p->pitch);
+	if (p->bin_filter && p->audio_filter) {
+		gst_object_unref(p->audio_filter);
+	} else {
+		if (p->pitch) {
+			gst_object_unref(p->pitch);
+		}
+		if (p->eq) {
+			gst_object_unref(p->eq);
+		}
 	}
 	g_free(p->headers);
 	g_free(p);
@@ -175,6 +239,18 @@ int aura_player_set_rate(void *ptr, double rate) {
 		return 0;
 	}
 	g_object_set(G_OBJECT(p->pitch), "rate", rate, NULL);
+	return 1;
+}
+
+int aura_player_set_eq(void *ptr, double g0, double g1, double g2, double g3, double g4) {
+	AuraPlayer *p = (AuraPlayer *)ptr;
+	if (!p || !p->eq) {
+		return 0;
+	}
+	// Map Aura's five bands (60/230/910/3.6k/14k) onto the nearest bands of
+	// GStreamer's 10-band equalizer (59/237/947/3770/15011 Hz).
+	g_object_set(G_OBJECT(p->eq),
+		"band1", g0, "band3", g1, "band5", g2, "band7", g3, "band9", g4, NULL);
 	return 1;
 }
 
@@ -300,6 +376,7 @@ type Player struct {
 	ptr              unsafe.Pointer
 	volume           float64
 	rate             float64
+	eqGains          [equalizerBandCount]float64
 	segBaseRawMS     int64
 	segBaseContentMS int64
 	fake             bool
@@ -374,10 +451,29 @@ func (p *Player) Play(uri string, headers map[string]string) error {
 		C.free(unsafe.Pointer(cURI))
 	}
 	C.aura_player_set_rate(p.ptr, C.double(p.rate))
+	p.applyEqualizerLocked()
 	C.aura_player_set_state(p.ptr, 4)
 	p.segBaseRawMS = 0
 	p.segBaseContentMS = 0
 	return nil
+}
+
+func (p *Player) applyEqualizerLocked() {
+	if p.ptr == nil {
+		return
+	}
+	C.aura_player_set_eq(p.ptr,
+		C.double(p.eqGains[0]), C.double(p.eqGains[1]), C.double(p.eqGains[2]),
+		C.double(p.eqGains[3]), C.double(p.eqGains[4]))
+}
+
+// SetEqualizer updates the five-band equalizer gains (dB, -12..12).
+func (p *Player) SetEqualizer(gains []float64) {
+	normalized := normalizeEQGains(gains)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.eqGains = normalized
+	p.applyEqualizerLocked()
 }
 
 func (p *Player) Pause() {

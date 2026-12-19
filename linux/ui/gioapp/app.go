@@ -162,6 +162,9 @@ type UI struct {
 	downloadsConfirmDeleteAll bool
 	downloadsConfirmDeadline  time.Time
 	downloadConfirmFileID     string
+
+	// equalizer band faders
+	eqFaderStates [config.EqualizerBandCount]eqFaderState
 }
 
 func Run() (code int) {

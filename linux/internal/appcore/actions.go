@@ -333,6 +333,7 @@ func (a *App) crossfadeToNextLocked() bool {
 	}
 	if a.crossPlayer == nil {
 		a.crossPlayer = audio.New()
+		a.applyEQLocked()
 	}
 	nextPlayer := a.crossPlayer
 	nextPlayer.SetVolume(0)

@@ -3,16 +3,34 @@
 package appcore
 
 import (
+	"strings"
+
 	"github.com/adrbn/aura/linux/internal/config"
 	"github.com/adrbn/aura/linux/internal/subsonic"
 )
 
-// The static Linux build uses the pure-Go MP3 decoder, so ask the server for
-// an MP3 transcode instead of the native container.
+func linuxStaticLosslessQuality(cfg config.Config) bool {
+	return cfg.MaxBitRate == 0 || strings.EqualFold(strings.TrimSpace(cfg.StreamQuality), "lossless")
+}
+
+// streamFormatForSong selects the Linux static stream format. The pure-Go
+// player decodes MP3 and FLAC natively: at Lossless quality, original FLAC and
+// MP3 streams are requested as raw files; everything else is transcoded to MP3
+// by the server at the configured bitrate.
 func streamFormatForSong(song subsonic.Song, cfg config.Config) string {
+	if linuxStaticLosslessQuality(cfg) && (isFLACSong(song) || isMP3Song(song)) {
+		return "raw"
+	}
 	return "mp3"
 }
 
+// tryPlayerSeekFirst decides whether to seek inside the player instead of
+// asking the server for a timeOffset stream. Direct raw streams (MP3, and
+// lossless FLAC) ignore timeOffset on Navidrome, so the pure-Go player has to
+// reopen and decode/discard to the target. Transcodes honor timeOffset.
 func tryPlayerSeekFirst(song subsonic.Song, cfg config.Config) bool {
-	return true
+	if isMP3Song(song) {
+		return true
+	}
+	return isFLACSong(song) && linuxStaticLosslessQuality(cfg)
 }

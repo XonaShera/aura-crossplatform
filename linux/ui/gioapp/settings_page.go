@@ -1136,6 +1136,19 @@ func (u *UI) settingsPlaybackPane(snap appcore.Snapshot, th uiTheme) layout.Widg
 	}
 	soundCard := u.settingsCard(i18n.T("Sound"), soundChildren...)
 
+	eqGains := config.EQPresetBands(cfg.EQPreset, cfg.EQCustomBands)
+	eqCard := u.settingsCard(i18n.T("Equalizer"),
+		u.settingsNote(i18n.T("Five bands from 60 Hz to 14 kHz. Changes apply instantly."), colMuted),
+		u.eqPresetGrid(cfg.EQPreset, th, func(preset string) {
+			u.core.SetEQPreset(preset)
+		}),
+		u.eqFaders(eqGains, th, func(index int, gain float64) {
+			u.core.PreviewEQBand(index, gain)
+		}, func() {
+			u.core.CommitEQ()
+		}),
+	)
+
 	scrobbleChildren := []layout.Widget{
 		u.settingsToggleRow("settings:playback:scrobble", i18n.T("Scrobble Plays"), i18n.T("Send the songs you listen to back to your server"), cfg.ScrobbleEnabled, th, func(v bool) {
 			u.core.SetScrobbleEnabled(v)
@@ -1158,6 +1171,7 @@ func (u *UI) settingsPlaybackPane(snap appcore.Snapshot, th uiTheme) layout.Widg
 		u.settingsPaneHeading(i18n.T("Playback")),
 		qualityCard,
 		soundCard,
+		eqCard,
 		scrobbleCard,
 	)
 }

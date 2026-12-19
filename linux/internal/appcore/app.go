@@ -24,7 +24,7 @@ const (
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
 	FavoritesPageSize = 100
-	AppVersion        = "0.1.0"
+	AppVersion        = "0.2.0"
 )
 
 type LogEntry struct {
@@ -344,6 +344,7 @@ func New(paths config.Paths) (*App, error) {
 	}
 	a.lastPersistVolume = a.userVolume
 	a.setPlayerVolumeLocked(a.player, a.userVolume, nil)
+	a.applyEQLocked()
 	if dm, err := downloads.NewManager(paths.DownloadsDir, downloads.Options{UserAgent: "Aura/1.0"}); err == nil {
 		a.downloads = dm
 	} else {
