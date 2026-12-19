@@ -686,6 +686,7 @@ type scrollState struct {
 	barPid      pointer.ID
 	barGrab     float32
 	barHovered  bool
+	lastStep    time.Time
 }
 
 type themeHolder struct {
@@ -835,12 +836,25 @@ func (u *UI) scrollArea(gtx layout.Context, key string, content layout.Widget) l
 	}
 	if st.barDragging {
 		st.offset = st.target
+		st.lastStep = gtx.Now
 	} else {
+		// Time-based exponential easing: frame-rate independent and gentler
+		// than the old fixed 30%/frame step, so wheel/trackpad scrolling glides.
+		dt := float32(0)
+		if !st.lastStep.IsZero() {
+			dt = float32(gtx.Now.Sub(st.lastStep).Seconds())
+		}
+		if dt <= 0 || dt > 0.05 {
+			dt = 1.0 / 60.0
+		}
+		st.lastStep = gtx.Now
 		diff := st.target - st.offset
-		if diff > -0.4 && diff < 0.4 {
+		if diff > -0.15 && diff < 0.15 {
 			st.offset = st.target
 		} else {
-			st.offset += diff * 0.30
+			const tau = float32(0.07)
+			alpha := 1 - float32(math.Exp(-float64(dt/tau)))
+			st.offset += diff * alpha
 		}
 	}
 	if st.offset < 0 {

@@ -87,6 +87,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 	if !showText {
 		infoW = minInt(flank, coverSize+8)
 	}
+	nestedBarClick := false
 	withRect(gtx, image.Rect(pad, 0, pad+infoW, H), func(g layout.Context) layout.Dimensions {
 		_, c := u.clickable(g, "bar:info", func(ig layout.Context) layout.Dimensions {
 			song := snap.CurrentSong
@@ -122,7 +123,14 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 				tx := coverSize + gtx.Dp(unit.Dp(14))
 				textW := gtx.Dp(unit.Dp(200))
 				u.drawTextRow(ig, image.Rect(tx, H/2-gtx.Sp(15), tx+textW, H/2+gtx.Sp(2)), title, textOptions{size: 15, color: colText, bold: true})
-				u.drawTextRow(ig, image.Rect(tx, H/2+gtx.Sp(3), tx+textW, H/2+gtx.Sp(21)), artist, textOptions{size: 13, color: colTextDim})
+				artistRect := image.Rect(tx, H/2+gtx.Sp(3), tx+textW, H/2+gtx.Sp(21))
+				if song != nil {
+					if u.drawArtistLine(ig, "bar:now:artists", u.songArtistRefs(*song, snap), artistRect, 13, colTextDim, th.accent) {
+						nestedBarClick = true
+					}
+				} else {
+					u.drawTextRow(ig, artistRect, artist, textOptions{size: 13, color: colTextDim})
+				}
 				heartSize := 26
 				hx := tx + textW + gtx.Dp(unit.Dp(4))
 				if hx+heartSize <= infoW {
@@ -153,6 +161,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 							}
 						})
 						if hc.clicked && song != nil && song.ID != "" {
+							nestedBarClick = true
 							u.core.ToggleFavorite(*song)
 						}
 						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
@@ -164,7 +173,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 		if c.rightClicked && snap.CurrentSong != nil {
 			u.openTrackMenu(*snap.CurrentSong)
 		}
-		if c.clicked {
+		if c.clicked && !nestedBarClick {
 			u.nowPlayingOpen = true
 			u.core.EnsureLyrics()
 		}
@@ -441,6 +450,7 @@ func (u *UI) queuePaneContent(gtx layout.Context, snap appcore.Snapshot, th uiTh
 func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current bool, th uiTheme, snap appcore.Snapshot) {
 	W := rg.Constraints.Max.X
 	H := rg.Constraints.Max.Y
+	nestedArtist := false
 	_, c := u.clickable(rg, key, func(g layout.Context) layout.Dimensions {
 		thumb := gtxDp(g, 46)
 		withRect(g, image.Rect(4, (H-thumb)/2, 4+thumb, (H+thumb)/2), func(gg layout.Context) layout.Dimensions {
@@ -455,10 +465,6 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 		if title == "" {
 			title = i18n.T("Unknown title")
 		}
-		artist := song.Artist
-		if artist == "" {
-			artist = i18n.T("Unknown artist")
-		}
 		tx := 4 + thumb + gtxDp(g, 11)
 		durW := gtxDp(g, 44)
 		titleColor := colText
@@ -466,7 +472,10 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 			titleColor = th.accent
 		}
 		u.drawTextRow(g, image.Rect(tx, H/2-19, W-durW-6, H/2-1), title, textOptions{size: 15, color: titleColor})
-		u.drawTextRow(g, image.Rect(tx, H/2+1, W-durW-6, H/2+19), artist, textOptions{size: 13, color: colTextDim})
+		artistRect := image.Rect(tx, H/2+1, W-durW-6, H/2+19)
+		if u.drawArtistLine(g, "queue:"+key, u.songArtistRefs(song, snap), artistRect, 13, colTextDim, th.accent) {
+			nestedArtist = true
+		}
 		u.drawTextRow(g, image.Rect(W-durW, 0, W-4, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
@@ -477,7 +486,7 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 	if c.rightClicked {
 		u.openTrackMenu(song)
 	}
-	if c.clicked {
+	if c.clicked && !nestedArtist {
 		u.core.QueuePlayAt(queueIndexByKey(key))
 	}
 }
