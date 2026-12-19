@@ -234,7 +234,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 						}
 						return layout.Dimensions{Size: image.Pt(heartSize, heartSize)}
 					}, func(fg layout.Context, sz image.Point, c *clickArea) {
-						fillHoverRRect(fg, image.Rectangle{Max: sz}, heartSize/2, surfaceA(0x14), c.hoverT())
+						fillHoverRRect(fg, image.Rectangle{Max: sz}, heartSize/2, hoverA(0x14), c.hoverT())
 					})
 					if hc.clicked && song != nil && song.ID != "" {
 						u.core.ToggleFavorite(*song)
@@ -554,7 +554,7 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 		u.drawTextRow(g, image.Rect(W-durW, 0, W-4, H), formatDuration(song.Duration), textOptions{size: 13, color: colTextDim, align: text.End})
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		fillHoverRRect(g, image.Rectangle{Max: sz}, 8, surfaceA(0x12), c.hoverT())
+		fillHoverRRect(g, image.Rectangle{Max: sz}, 8, hoverA(0x12), c.hoverT())
 	})
 	if c.rightClicked {
 		u.openTrackMenu(song)

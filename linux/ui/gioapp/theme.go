@@ -657,6 +657,19 @@ func surfaceA(srgbAlpha uint8) color.NRGBA {
 	return whiteA(srgbAlpha)
 }
 
+// hoverA returns a hover overlay: light wash on the dark canvas, a stronger
+// dark wash on the light one so hovered rows stay clearly visible.
+func hoverA(srgbAlpha uint8) color.NRGBA {
+	if lightThemeActive {
+		a := int(srgbAlpha)*2 + 8
+		if a > 255 {
+			a = 255
+		}
+		return color.NRGBA{R: 0, G: 0, B: 0, A: uint8(a)}
+	}
+	return whiteA(srgbAlpha)
+}
+
 // textAlphaA returns primary text at a perceptual opacity: light text over
 // the dark canvas, dark ink over the light one.
 func textAlphaA(srgbAlpha uint8) color.NRGBA {

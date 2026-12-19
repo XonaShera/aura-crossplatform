@@ -361,7 +361,7 @@ func (u *UI) favButton(gtx layout.Context, key string, song subsonic.Song, size 
 		}
 		return layout.Dimensions{Size: inbox}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		fillHoverRRect(g, image.Rectangle{Max: sz}, minInt(sz.X, sz.Y)/2, surfaceA(0x14), c.hoverT())
+		fillHoverRRect(g, image.Rectangle{Max: sz}, minInt(sz.X, sz.Y)/2, hoverA(0x14), c.hoverT())
 	})
 	if c.clicked && song.ID != "" {
 		u.core.ToggleFavorite(song)
@@ -675,7 +675,7 @@ func (u *UI) trackRowExWithPlay(rg layout.Context, key string, song subsonic.Son
 		}
 		return layout.Dimensions{Size: image.Pt(W, H)}
 	}, func(g layout.Context, sz image.Point, c *clickArea) {
-		fillHoverRRect(g, image.Rectangle{Max: sz}, 6, surfaceA(0x0C), c.hoverT())
+		fillHoverRRect(g, image.Rectangle{Max: sz}, 6, hoverA(0x0C), c.hoverT())
 		fillRect(g, image.Rect(0, sz.Y-1, sz.X, sz.Y), whiteA(0x08))
 	})
 	if c.rightClicked {
@@ -1098,7 +1098,7 @@ func (u *UI) homeQuickPicks(gtx layout.Context, keyPrefix string, albums []subso
 				return layout.Dimensions{Size: image.Pt(cardW, cardH)}
 			}, func(g layout.Context, sz image.Point, c *clickArea) {
 				a := lerpByte(0x12, 0x1E, c.hoverT())
-				fillRRect(g, image.Rectangle{Max: sz}, gtx.Dp(unit.Dp(9)), surfaceA(a))
+				fillRRect(g, image.Rectangle{Max: sz}, gtx.Dp(unit.Dp(9)), hoverA(a))
 			})
 			if c.clicked && !nestedArtist && !nestedPlay {
 				u.core.OpenAlbum(al)
@@ -1345,7 +1345,7 @@ func (u *UI) homeWrappedCard(snap appcore.Snapshot, th uiTheme) layout.Widget {
 				return layout.Dimensions{Size: image.Pt(W, H)}
 			}, func(g layout.Context, sz image.Point, c *clickArea) {
 				glassPanel(g, image.Rectangle{Max: sz}, 14)
-				fillHoverRRect(g, image.Rectangle{Max: sz}, 14, surfaceA(0x0A), c.hoverT())
+				fillHoverRRect(g, image.Rectangle{Max: sz}, 14, hoverA(0x0A), c.hoverT())
 			})
 			if c.clicked {
 				u.core.SelectRoute("wrapped")
@@ -1666,7 +1666,7 @@ func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 						u.drawTextRow(g, image.Rect(8, 0, W-8, rowH), name, textOptions{size: 14, color: colText})
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, surfaceA(0x0A), c.hoverT())
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, hoverA(0x0A), c.hoverT())
 					})
 					if c.clicked {
 						u.core.OpenArtist(ar)
@@ -1857,7 +1857,7 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 						}
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, surfaceA(0x0A), c.hoverT())
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 8, hoverA(0x0A), c.hoverT())
 					})
 					if c.clicked && !nestedPlay {
 						u.core.OpenArtist(ar)
@@ -1918,7 +1918,7 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 						}
 						return layout.Dimensions{Size: image.Pt(W, rowH)}
 					}, func(g layout.Context, sz image.Point, c *clickArea) {
-						fillHoverRRect(g, image.Rectangle{Max: sz}, 9, surfaceA(0x0A), c.hoverT())
+						fillHoverRRect(g, image.Rectangle{Max: sz}, 9, hoverA(0x0A), c.hoverT())
 					})
 					if c.clicked && !nestedPlay {
 						u.core.OpenAlbum(al)

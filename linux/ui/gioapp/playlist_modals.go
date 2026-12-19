@@ -335,7 +335,7 @@ func (u *UI) drawAddToPlaylistModal(gtx layout.Context, snap appcore.Snapshot, t
 							u.drawTextRow(dg, image.Rect(cw-90, 0, cw-10, rH), i18n.NSongs(pl.SongCount), textOptions{size: 12, color: colMuted, align: text.End})
 							return layout.Dimensions{Size: image.Pt(cw, rH)}
 						}, func(dg layout.Context, sz image.Point, c *clickArea) {
-							fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, surfaceA(0x0C), c.hoverT())
+							fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, hoverA(0x0C), c.hoverT())
 						})
 						if c.clicked {
 							songID := song.ID

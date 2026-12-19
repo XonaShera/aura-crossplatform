@@ -325,7 +325,7 @@ func (u *UI) settingsSelectRow(key, title, detail string, selected bool, th uiTh
 				fillRRect(g, rr, 10, withAlpha(th.accent, 0x26))
 				strokeRRect(g, image.Rect(0, 0, sz.X-1, sz.Y-1), 10, 1, withAlpha(th.accent, 0x4A))
 			} else if c.hoverT() > 0.001 {
-				fillHoverRRect(g, rr, 10, surfaceA(0x0C), c.hoverT())
+				fillHoverRRect(g, rr, 10, hoverA(0x0C), c.hoverT())
 			}
 		}
 		_, c := u.clickable(gtx, key, content, bg)
@@ -365,7 +365,7 @@ func (u *UI) settingsCheckRow(key, title, detail string, checked bool, th uiThem
 			return layout.Dimensions{Size: image.Pt(W, H)}
 		}
 		bg := func(g layout.Context, sz image.Point, c *clickArea) {
-			fillHoverRRect(g, image.Rectangle{Max: sz}, 10, surfaceA(0x0C), c.hoverT())
+			fillHoverRRect(g, image.Rectangle{Max: sz}, 10, hoverA(0x0C), c.hoverT())
 		}
 		_, c := u.clickable(gtx, key, content, bg)
 		if c.clicked && onClick != nil {
@@ -596,7 +596,7 @@ func (u *UI) settingsLinkRow(key, label, url string, th uiTheme) layout.Widget {
 			return layout.Dimensions{Size: image.Pt(W, H)}
 		}
 		_, c := u.clickable(gtx, key, content, func(g layout.Context, sz image.Point, c *clickArea) {
-			fillHoverRRect(g, image.Rectangle{Max: sz}, 9, surfaceA(0x0C), c.hoverT())
+			fillHoverRRect(g, image.Rectangle{Max: sz}, 9, hoverA(0x0C), c.hoverT())
 		})
 		if c.clicked {
 			_ = u.core.OpenURL(url)
@@ -819,7 +819,7 @@ func (u *UI) settingsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 								if active {
 									fillRRect(ig, rr, 9, th.accent)
 								} else if c.hoverT() > 0.001 {
-									fillHoverRRect(ig, rr, 9, surfaceA(0x14), c.hoverT())
+									fillHoverRRect(ig, rr, 9, hoverA(0x14), c.hoverT())
 								}
 							})
 							if c.clicked && !active {
@@ -1972,7 +1972,7 @@ func (u *UI) drawSettingsGenrePickerOverlay(gtx layout.Context, snap appcore.Sna
 							u.drawTextRow(ig, image.Rect(10, 0, r.Dx()-10, r.Dy()), v, textOptions{size: 14, color: colText})
 							return layout.Dimensions{Size: r.Size()}
 						}, func(ig layout.Context, sz image.Point, c *clickArea) {
-							fillHoverRRect(ig, image.Rectangle{Max: sz}, 8, surfaceA(0x0C), c.hoverT())
+							fillHoverRRect(ig, image.Rectangle{Max: sz}, 8, hoverA(0x0C), c.hoverT())
 						})
 						if cc.clicked {
 							next := snap.Cfg.MixPreferences

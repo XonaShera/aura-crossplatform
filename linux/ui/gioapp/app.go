@@ -973,7 +973,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 				return layout.Dimensions{Size: image.Pt(btnSize, btnSize)}
 			}, func(ig layout.Context, sz image.Point, c *clickArea) {
 				if enabled {
-					fillHoverRRect(ig, image.Rectangle{Max: sz}, 7, surfaceA(0x14), c.hoverT())
+					fillHoverRRect(ig, image.Rectangle{Max: sz}, 7, hoverA(0x14), c.hoverT())
 				}
 			})
 			if c.clicked && enabled {
@@ -1066,7 +1066,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 						} else if selected {
 							fillRRect(ig, rr, 10, surfaceA(0x26))
 						} else if c.hoverT() > 0.001 {
-							fillHoverRRect(ig, rr, 10, surfaceA(0x14), c.hoverT())
+							fillHoverRRect(ig, rr, 10, hoverA(0x14), c.hoverT())
 						}
 					})
 					if c.clicked && it.route != "" {
@@ -1110,7 +1110,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			drawChevronUpDown(ig, image.Rect(pw-gtx.Dp(unit.Dp(22)), (ph-12)/2, pw-gtx.Dp(unit.Dp(10)), (ph+12)/2), colMuted)
 			return layout.Dimensions{Size: image.Pt(pw, ph)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			fillHoverRRect(ig, image.Rectangle{Max: size}, 8, surfaceA(0x14), c.hoverT())
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 8, hoverA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = !u.serverMenuOpen
@@ -1126,7 +1126,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 			u.drawIconTintCentered(ig, image.Rectangle{Max: image.Pt(gearSize, gearSize)}, "gear", 16, colTextDim)
 			return layout.Dimensions{Size: image.Pt(gearSize, gearSize)}
 		}, func(ig layout.Context, size image.Point, c *clickArea) {
-			fillHoverRRect(ig, image.Rectangle{Max: size}, 7, surfaceA(0x14), c.hoverT())
+			fillHoverRRect(ig, image.Rectangle{Max: size}, 7, hoverA(0x14), c.hoverT())
 		})
 		if c.clicked {
 			u.serverMenuOpen = false
