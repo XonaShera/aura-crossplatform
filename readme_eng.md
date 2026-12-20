@@ -22,7 +22,7 @@ An unofficial cross-platform client for Navidrome/Subsonic built with Go + Gio. 
 
 ## Windows: releases and updates
 
-- Ready-to-run builds are published on the [Releases](https://github.com/noanGit/aura-crossplatform/releases) page. The file is usually named `aura-win-<version>-x86.exe`.
+- Ready-to-run builds are published on the [Releases](https://github.com/noanGit/aura-crossplatform/releases) page. The file is usually named `aura-win-x64.exe`.
 - It is a portable `.exe`: no installation or external runtime libraries are required.
 - On every launch, the Windows build checks the latest published GitHub release. If a newer version exists, the app offers to download it, verifies its size, SHA-256 digest (when provided), and PE header, then replaces `aura.exe` and restarts.
 - If the release has no `.exe` asset, the app offers to open the release page.
@@ -36,7 +36,6 @@ More details: [Privacy Policy](privacy_eng.md) ([Русский](PRIVACY.md)).
 ## Structure
 
 - `linux/` — Go module `github.com/noanGit/aura-crossplatform/linux`: source code, assets, embedded fonts (Vavin Condensed + Source Han Sans JP for CJK/kanji), icons, and `third_party/gioui` with local patches;
-- `win-x86/aura.exe` — previous Windows x86 GUI build (0.11.0);
 - `win-x64/aura.exe` — ready-to-run Windows x64 GUI build (Vulkan renderer);
 - `PRIVACY.md` — privacy policy;
 - `linux/README.md` — architecture and feature details.

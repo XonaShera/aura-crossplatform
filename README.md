@@ -22,7 +22,7 @@
 
 ## Windows: релизы и обновления
 
-- Готовые сборки публикуются в разделе [Releases](https://github.com/noanGit/aura-crossplatform/releases). Обычно файл называется `aura-win-<версия>-x86.exe`.
+- Готовые сборки публикуются в разделе [Releases](https://github.com/noanGit/aura-crossplatform/releases). Обычно файл называется `aura-win-x64.exe`.
 - Это портативный `.exe`: установка и внешние runtime-библиотеки не нужны.
 - При каждом запуске Windows-сборка проверяет последний опубликованный релиз на GitHub. Если версия новее, приложение предлагает скачать обновление, проверяет размер, SHA-256 (если он указан) и PE-заголовок, затем заменяет `aura.exe` и перезапускается.
 - Если в релизе нет `.exe`-ассета, приложение предложит открыть страницу релиза.
@@ -36,7 +36,6 @@
 ## Структура
 
 - `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальными патчами;
-- `win-x86/aura.exe` — предыдущая Windows x86 GUI-сборка (0.11.0);
 - `win-x64/aura.exe` — готовая Windows x64 GUI-сборка (рендеринг Vulkan);
 - `PRIVACY.md` — политика конфиденциальности;
 - `linux/README.md` — подробности по архитектуре и функциям.
