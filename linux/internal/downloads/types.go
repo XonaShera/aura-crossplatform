@@ -74,7 +74,7 @@ type Options struct {
 	// no timeout.
 	HTTPClient *http.Client
 	// UserAgent is sent when the request headers do not set one.
-	// Defaults to "Aura/1.0".
+	// Defaults to "Aura Crossplatform/1.0".
 	UserAgent string
 	// SpaceChecker optionally reports free bytes in dir. When both
 	// SpaceChecker and MinFreeBytes (> 0) are set, a job fails before

@@ -32,6 +32,8 @@ install: build
 # Install a user-level .desktop entry pointing at this checkout's bin/aura.
 desktop-install:
 	mkdir -p "$(HOME)/.local/share/applications"
+	# Drop the legacy pre-rebrand launcher so Wayland shells match the app ID.
+	rm -f "$(HOME)/.local/share/applications/dev.adrbn.Aura.Linux.desktop"
 	sed 's|^Exec=.*|Exec=$(CURDIR)/bin/aura %u|' packaging/dev.noan.Aura.Crossplatform.desktop \
 		> "$(HOME)/.local/share/applications/dev.noan.Aura.Crossplatform.desktop"
 	chmod 644 "$(HOME)/.local/share/applications/dev.noan.Aura.Crossplatform.desktop"

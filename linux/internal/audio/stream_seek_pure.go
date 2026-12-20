@@ -43,7 +43,7 @@ func (s *session) httpRangeBytes(start, end int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := streamHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (s *session) openRangeStream(start, end int64) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := streamHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (s *session) tryFastFLACSeek(meta *flacStreamInfo) (io.ReadCloser, pcmStrea
 	if chosenOffset < 0 || chosenOffset < meta.dataStart || chosenOffset >= meta.fileSize {
 		return nil, nil, 0, false, nil
 	}
-	body, err := s.openRangeStream(chosenOffset, meta.fileSize-1)
+	body, _, err := newResilientHTTPStream(s.ctx, s.uri, s.headers, chosenOffset, meta.fileSize)
 	if err != nil {
 		return nil, nil, 0, false, nil
 	}

@@ -94,7 +94,7 @@ func (u *UI) drawPlayerBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme
 		song := snap.CurrentSong
 		title := i18n.T("Nothing playing")
 		artist := i18n.T("Pick a track to start listening")
-		coverTitle, coverKey, coverID := "Aura", "Aura", ""
+		coverTitle, coverKey, coverID := appDisplayName, appDisplayName, ""
 		if song != nil {
 			title = song.Title
 			if title == "" {
@@ -508,16 +508,16 @@ func (u *UI) queuePaneContent(gtx layout.Context, snap appcore.Snapshot, th uiTh
 				}
 				W2 := g.Constraints.Max.X
 				rowH := gtxDp(g, 64)
-				for i, song := range songs {
-					songsIdx := i
-					sg := song
-					y := i * rowH
+				display := playback.DisplayOrder(len(songs), snap.QueuePos)
+				for row, songsIdx := range display {
+					sg := songs[songsIdx]
+					y := row * rowH
 					withRect(g, image.Rect(0, y, W2, y+rowH), func(rg layout.Context) layout.Dimensions {
-						u.queueRow(rg, fmt.Sprintf("queue:row:%d", songsIdx), sg, songsIdx == snap.QueuePos, th, snap)
+						u.queueRow(rg, queueRowKey(songsIdx), sg, songsIdx == snap.QueuePos, th, snap)
 						return layout.Dimensions{Size: image.Pt(W2, rowH)}
 					})
 				}
-				return layout.Dimensions{Size: image.Pt(W2, len(songs)*rowH)}
+				return layout.Dimensions{Size: image.Pt(W2, len(display)*rowH)}
 			})
 		})
 	})
@@ -565,9 +565,16 @@ func (u *UI) queueRow(rg layout.Context, key string, song subsonic.Song, current
 	}
 }
 
+func queueRowKey(idx int) string {
+	return fmt.Sprintf("queue:row:%d", idx)
+}
+
 func queueIndexByKey(key string) int {
 	var idx int
-	_, _ = fmt.Sscanf(key, "queue:row:%d", &idx)
+	n, err := fmt.Sscanf(key, "queue:row:%d", &idx)
+	if err != nil || n != 1 || idx < 0 {
+		return -1
+	}
 	return idx
 }
 

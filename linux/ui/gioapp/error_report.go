@@ -22,7 +22,7 @@ func reportFatal(err error, stack []byte) {
 	if path := logPath(); path != "" {
 		detail += "\n\nLog file: " + path
 	}
-	showFatalDialog("Aura error", detail)
+	showFatalDialog(appDisplayName+" error", detail)
 }
 
 type framePanic struct {

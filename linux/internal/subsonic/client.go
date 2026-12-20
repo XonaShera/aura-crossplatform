@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,10 +61,7 @@ func (e *apiHTTPError) Error() string {
 }
 
 func NewClient(server Server) *Client {
-	name := "Aura for Linux"
-	if runtime.GOOS == "windows" {
-		name = "Aura for Windows"
-	}
+	name := "Aura Crossplatform"
 	return &Client{
 		server:      server,
 		http:        &http.Client{Timeout: 30 * time.Second},

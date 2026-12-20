@@ -11,7 +11,7 @@ var current = "en"
 var ru = map[string]string{
 	"Your library. Your server.": "Твоя библиотека. Твой сервер.",
 	"Nothing in between.":        "Ничего лишнего.",
-	"Aura plays a Navidrome or Subsonic library you already host.": "Aura играет библиотеку Navidrome или Subsonic, которая у тебя уже есть.",
+	"Aura Crossplatform plays a Navidrome or Subsonic library you already host.": "Aura Crossplatform играет библиотеку Navidrome или Subsonic, которая у тебя уже есть.",
 	"Connect your server":                       "Подключи свой сервер",
 	"Your music server, on your Linux desktop.": "Твой музыкальный сервер на Linux.",
 	"Use demo server":                           "Демо-сервер",
@@ -109,9 +109,8 @@ var ru = map[string]string{
 	"Page number":                                                        "Номер страницы",
 	"No songs on this page.":                                             "На этой странице нет песен.",
 	"Lyrics":                                                             "Текст песни",
-	"Tuner":                                                              "Тюнер",
-	"Pitch":                                                              "Питч",
-	"Speed and pitch change together. Resets on the next track.": "Скорость и тон меняются вместе. Сбрасывается на следующем треке.",
+	"Pitch":                                                              "Тональность",
+	"Speed and pitch change together. Resets on the next track.": "Скорость и тональность меняются вместе. Сбрасывается на следующем треке.",
 	"Loading lyrics...":            "Загрузка текста...",
 	"No lyrics found.":             "Текст песни не найден.",
 	"No lyrics for this song":      "Для этой песни нет текста.",
@@ -193,6 +192,27 @@ var ru = map[string]string{
 	"Show track in file manager":             "Показать трек в файловом менеджере",
 	"Edit Metadata":                          "Изменить метаданные",
 	"Get info":                               "Информация о треке",
+	"Track Info":                             "Информация о треке",
+	"Track #":                                "Номер трека",
+	"Disc #":                                 "Номер диска",
+	"Duration":                               "Длительность",
+	"Play Count":                             "Прослушиваний",
+	"Rating":                                 "Оценка",
+	"Currently Playing As":                   "Сейчас играет как",
+	"%s (Original)":                          "%s (оригинал)",
+	"MP3 (Auto-transcoded from %s)":          "MP3 (автотранскодирование из %s)",
+	"MP3 %d kbps (Transcoded from %s)":       "MP3 %d кбит/с (транскодирование из %s)",
+	"Original File":                          "Исходный файл",
+	"Bitrate":                                "Битрейт",
+	"Format":                                 "Формат",
+	"Content Type":                           "Тип содержимого",
+	"File Size":                              "Размер файла",
+	"Path":                                   "Путь",
+	"IDs":                                    "Идентификаторы",
+	"Song ID":                                "ID трека",
+	"Album ID":                               "ID альбома",
+	"Artist ID":                              "ID исполнителя",
+	"Loading server details…":                "Загружаем данные с сервера…",
 	"Added to queue: %s":                     "Добавлено в очередь: %s",
 	"Could not start radio: %s":              "Не удалось запустить радио: %s",
 	"No similar songs found.":                "Похожие треки не найдены.",
@@ -361,7 +381,7 @@ var ru = map[string]string{
 	"All you need is a Google account. The key is kept in your system's secure storage.": "Нужен только аккаунт Google. Ключ хранится в защищённом хранилище системы.",
 	"Appearance":  "Внешний вид",
 	"Audio Cache": "Кэш аудио",
-	"Aura can translate any song into your language with Google Gemini, line by line, right beside the lyrics.": "Aura может переводить любую песню на твой язык с помощью Google Gemini — построчно, прямо рядом с текстом.",
+	"Aura Crossplatform can translate any song into your language with Google Gemini, line by line, right beside the lyrics.": "Aura Crossplatform может переводить любую песню на твой язык с помощью Google Gemini — построчно, прямо рядом с текстом.",
 	"Automatic": "Автоматически",
 	"Automatic makes a mix for each of the four genres you play and like most. Tick genres to choose them yourself.":                                            "Автоматически создаёт микс для каждого из четырёх жанров, которые ты слушаешь и любишь больше всего. Отметь жанры, чтобы выбрать их самому.",
 	"Both fields are required: the API key identifies the app, the username says whose scrobbles to read. Create a free API key at last.fm/api/account/create.": "Нужны оба поля: API-ключ определяет приложение, а имя пользователя — чьи скробблы читать. Бесплатный API-ключ можно создать на last.fm/api/account/create.",
@@ -371,8 +391,8 @@ var ru = map[string]string{
 	"Check the Key":  "Проверить ключ",
 	"Checking…":      "Проверка…",
 	"Choose a Genre": "Выбери жанр",
-	"Choose an accent colour for buttons, highlights and the background glow.": "Выбери акцентный цвет для кнопок, выделений и фонового свечения.",
-	"Choose which music folders from your server Aura should use.":             "Выбери музыкальные папки сервера, которые должна использовать Aura.",
+	"Choose an accent colour for buttons, highlights and the background glow.":   "Выбери акцентный цвет для кнопок, выделений и фонового свечения.",
+	"Choose which music folders from your server Aura Crossplatform should use.": "Выбери музыкальные папки сервера, которые должна использовать Aura Crossplatform.",
 	"Clear":                              "Очистить",
 	"Clear Cache":                        "Очистить кэш",
 	"Clear Logs":                         "Очистить логи",
@@ -529,12 +549,39 @@ var ru = map[string]string{
 	"320 kbps":                   "320 кбит/с",
 	"last.fm/api/account/create": "last.fm/api/account/create",
 	"Update Available":           "Доступно обновление",
-	"A new version of Aura is available: v%s (current: v%s). Download it now? Aura will restart after installing.": "Доступна новая версия Aura: v%s (текущая: v%s). Скачать обновление сейчас? После установки Aura перезапустится.",
+	"A new version of Aura Crossplatform is available: v%s (current: v%s). Download it now? Aura Crossplatform will restart after installing.": "Доступна новая версия Aura Crossplatform: v%s (текущая: v%s). Скачать обновление сейчас? После установки Aura Crossplatform перезапустится.",
 	"Downloading update... %d%%": "Загрузка обновления... %d%%",
 	"Downloading... %d%%":        "Загрузка... %d%%",
 	"Update failed: %s":          "Ошибка обновления: %s",
 	"Open Release Page":          "Открыть страницу релиза",
 	"Later":                      "Позже",
+
+	// Radar
+	"New releases from your artists": "Новые релизы любимых исполнителей",
+	"Radar is off":                   "Радар выключен",
+	"Turn it on in Settings → Release Radar to find new releases from your artists.": "Включи его в Настройках → Радар релизов, чтобы находить новые релизы любимых исполнителей.",
+	"Open Settings":                                 "Открыть настройки",
+	"Loading new releases...":                       "Загрузка новых релизов...",
+	"No new releases from your artists this month.": "В этом месяце у любимых исполнителей нет новых релизов.",
+	"Check back later, or refresh to look again.":   "Загляни позже или обнови, чтобы проверить снова.",
+	"Loading tracks...":                             "Загрузка треков...",
+	"Open in Deezer":                                "Открыть в Deezer",
+	"Hide":                                          "Скрыть",
+	"Stop Following":                                "Отписаться",
+	"Unfollowed Artists":                            "Отписанные исполнители",
+	"Follow":                                        "Отслеживать",
+	"Their new releases come back to the radar at its next daily pass.": "Их новые релизы вернутся в радар при следующем обновлении.",
+	"No preview for this song.":                                         "Для этой песни нет превью.",
+	"No previews for this release.":                                     "Для этого релиза нет превью.",
+	"Radar has nothing to play.":                                        "В радаре пока нечего слушать.",
+	"Release hidden.":                                                   "Релиз скрыт.",
+	"Stopped following %s.":                                             "Отписка от %s.",
+	"Following %s again.":                                               "Снова отслеживаем %s.",
+	"Single":                                                            "Сингл",
+	"EP":                                                                "EP",
+	"Compilation":                                                       "Сборник",
+	"offline mode":                                                      "Офлайн-режим",
+	"not connected":                                                     "Нет подключения",
 }
 
 func Init(setting string) {
@@ -575,6 +622,23 @@ func T(text string) string {
 
 func Tf(format string, args ...any) string {
 	return fmt.Sprintf(T(format), args...)
+}
+
+func NReleases(n int) string {
+	if current == "ru" {
+		return fmt.Sprintf("%d %s", n, pluralRu(n, "релиз", "релиза", "релизов"))
+	}
+	if n == 1 {
+		return "1 release"
+	}
+	return fmt.Sprintf("%d releases", n)
+}
+
+func NToGet(n int) string {
+	if current == "ru" {
+		return fmt.Sprintf("осталось %d", n)
+	}
+	return fmt.Sprintf("%d to get", n)
 }
 
 func pluralRu(n int, one, few, many string) string {

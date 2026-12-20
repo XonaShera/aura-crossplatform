@@ -249,3 +249,27 @@ func (q *Queue) Ordered() []subsonic.Song {
 	}
 	return out
 }
+
+// DisplayOrder returns positions into Ordered() in the order the queue pane
+// shows them: the current track first, then the upcoming tracks in queue order,
+// then the tracks already played. The result is always a permutation of
+// 0..n-1 (empty when n <= 0), so every track in the queue stays reachable.
+// An out-of-range pos falls back to the start of the queue.
+func DisplayOrder(n, pos int) []int {
+	if n <= 0 {
+		return nil
+	}
+	if pos < 0 || pos >= n {
+		pos = 0
+	}
+	out := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, (pos+i)%n)
+	}
+	return out
+}
+
+// DisplayOrder is DisplayOrder for the queue's current position.
+func (q *Queue) DisplayOrder() []int {
+	return DisplayOrder(len(q.order), q.pos)
+}

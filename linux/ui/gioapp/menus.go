@@ -347,7 +347,7 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 		menuItem{label: i18n.T("Show track in file manager"), action: closeAnd(func() { u.core.ShowTrackPath(song) })},
 		menuItem{label: i18n.T("Info"), header: true},
 		menuItem{label: i18n.T("Edit Metadata"), action: closeAnd(func() { u.core.SetNote("Metadata editing is not available yet.") })},
-		menuItem{label: i18n.T("Get info"), action: closeAnd(func() { u.core.GetTrackInfo(song) })},
+		menuItem{label: i18n.T("Get info"), action: closeAnd(func() { u.openTrackInfoModal(song) })},
 	)
 	pw := 264
 	rowH := 30

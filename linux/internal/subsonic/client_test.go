@@ -39,7 +39,7 @@ func TestPingAuthAndHeaders(t *testing.T) {
 	if token := got.Get("t"); token != hex.EncodeToString(sum[:]) {
 		t.Fatalf("token = %q", token)
 	}
-	if got.Get("v") != "1.16.1" || got.Get("c") != "Aura for Linux" || got.Get("f") != "json" {
+	if got.Get("v") != "1.16.1" || got.Get("c") != "Aura Crossplatform" || got.Get("f") != "json" {
 		t.Fatalf("common query = %v", got)
 	}
 	if gotHeader != "yes" {

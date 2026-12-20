@@ -33,6 +33,12 @@ static void aura_source_setup(GstElement *playbin, GstElement *source, gpointer 
 	if (!g_str_has_prefix(G_OBJECT_TYPE_NAME(source), "GstSoupHTTPSrc")) {
 		return;
 	}
+	g_object_set(G_OBJECT(source),
+		"retries", (gint)-1,
+		"timeout", (guint)8,
+		"retry-backoff-factor", (gdouble)0.5,
+		"retry-backoff-max", (gdouble)2.0,
+		NULL);
 	GstStructure *extra = gst_structure_new_empty("extra-headers");
 	char *copy = g_strdup(raw);
 	char *line = copy;
@@ -139,7 +145,10 @@ void *aura_player_new(const char *uri, const char *headers, double volume, int f
 			gst_object_unref(eq);
 		}
 	}
-	g_object_set(G_OBJECT(playbin), "uri", uri, "volume", volume, NULL);
+	g_object_set(G_OBJECT(playbin), "uri", uri, "volume", volume,
+		"buffer-duration", (gint64)(15 * GST_SECOND),
+		"buffer-size", (gint)(8 * 1024 * 1024),
+		NULL);
 	GstElement *video = gst_element_factory_make("fakesink", NULL);
 	if (video) {
 		g_object_set(G_OBJECT(playbin), "video-sink", video, NULL);

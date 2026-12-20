@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -456,24 +455,11 @@ func (s *session) openStream() (io.ReadCloser, int64, error) {
 		return f, size, nil
 	}
 
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodGet, s.uri, nil)
-	if err != nil {
-		return nil, 0, fmt.Errorf("audio: invalid URL: %w", err)
-	}
-	for k, v := range s.headers {
-		req.Header.Set(k, v)
-	}
-	// http.DefaultClient has no overall request timeout; cancellation comes from
-	// the request context when Stop/Close/Play replaces this session.
-	resp, err := http.DefaultClient.Do(req)
+	body, total, err := newResilientHTTPStream(s.ctx, s.uri, s.headers, 0, 0)
 	if err != nil {
 		return nil, 0, fmt.Errorf("audio: request failed: %w", err)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
-		return nil, 0, fmt.Errorf("audio: HTTP %s", resp.Status)
-	}
-	return resp.Body, resp.ContentLength, nil
+	return body, total, nil
 }
 
 func (s *session) run() {
@@ -564,6 +550,9 @@ func (s *session) run() {
 		}
 	}
 
+	prefetch := newPrefetchPCMStream(s.ctx, dec, streamPrefetchSeconds)
+	defer prefetch.Close()
+	dec = prefetch
 	if s.fake {
 		s.runFake(dec, rate)
 		return

@@ -336,3 +336,35 @@ func TestCachePruneKeepsFreshEntryAndLimitsSmallCache(t *testing.T) {
 		t.Fatalf("tiny cache limit should leave only the fresh entry, got %v", files)
 	}
 }
+
+func TestGetSongReturnsDetailedMetadata(t *testing.T) {
+	var gotID string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/rest/getSong") {
+			http.NotFound(w, r)
+			return
+		}
+		gotID = r.URL.Query().Get("id")
+		writeSubsonicJSON(w, `{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"s1","title":"Song","album":"Album","artist":"Artist","track":3,"discNumber":2,"year":2001,"genre":"Rock","duration":200,"bitRate":320,"suffix":"mp3","contentType":"audio/mpeg","size":123456,"path":"/music/song.mp3","playCount":9,"userRating":4,"albumId":"al1","artistId":"ar1","coverArt":"cover","artists":[{"id":"ar1","name":"Artist"},{"id":"ar2","name":"Guest"}]}}}`)
+	}))
+	defer srv.Close()
+
+	client := NewClient(Server{URL: srv.URL, Username: "demo", Password: "secret"})
+	client.minInterval = 0
+	song, err := client.GetSong(context.Background(), "s1")
+	if err != nil {
+		t.Fatalf("GetSong: %v", err)
+	}
+	if gotID != "s1" {
+		t.Fatalf("getSong id = %q", gotID)
+	}
+	if song.Title != "Song" || song.Track != 3 || song.DiscNumber != 2 || song.Year != 2001 || song.Genre != "Rock" {
+		t.Fatalf("song metadata = %+v", song)
+	}
+	if song.BitRate != 320 || song.Suffix != "mp3" || song.ContentType != "audio/mpeg" || song.Size != 123456 || song.Path != "/music/song.mp3" {
+		t.Fatalf("song file metadata = %+v", song)
+	}
+	if song.PlayCount != 9 || song.UserRating != 4 || song.AlbumID != "al1" || song.ArtistID != "ar1" || song.CoverArt != "cover" || len(song.Artists) != 2 {
+		t.Fatalf("song extra metadata = %+v", song)
+	}
+}

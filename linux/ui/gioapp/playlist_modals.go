@@ -35,6 +35,9 @@ func (u *UI) closeTopModal() bool {
 		return true
 	}
 	switch {
+	case u.trackInfoOpen:
+		u.closeTrackInfoModal()
+		return true
 	case u.playlistCreateOpen:
 		u.playlistCreateOpen = false
 		u.playlistCreateSong = ""
@@ -167,6 +170,8 @@ func (u *UI) modalPanel(gtx layout.Context, key string, rect image.Rectangle, co
 
 func (u *UI) drawModals(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int) {
 	switch {
+	case u.trackInfoOpen:
+		u.drawTrackInfoModal(gtx, snap, th, W, H)
 	case u.playlistCreateOpen:
 		u.drawPlaylistNameModal(gtx, snap, th, W, H, "playlistmodal:create", i18n.T("New Playlist"), "playlist:create:name", i18n.T("Playlist name"), i18n.T("Create"), func() {
 			u.playlistCreateOpen = false

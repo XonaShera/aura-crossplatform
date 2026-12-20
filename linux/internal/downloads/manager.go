@@ -71,7 +71,7 @@ func NewManager(dir string, opts Options) (*Manager, error) {
 		opts.MaxConcurrent = 2
 	}
 	if opts.UserAgent == "" {
-		opts.UserAgent = "Aura/1.0"
+		opts.UserAgent = "Aura Crossplatform/1.0"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{

@@ -24,7 +24,7 @@ const (
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
 	FavoritesPageSize = 100
-	AppVersion        = "0.3.4"
+	AppVersion        = "0.11.0"
 )
 
 type LogEntry struct {
@@ -84,6 +84,15 @@ type LyricsState struct {
 	TrackKey string
 }
 
+// TrackInfoState holds the song currently shown by the Get Info modal and
+// whether the full getSong details are still being fetched from the server.
+type TrackInfoState struct {
+	SongID  string
+	Song    subsonic.Song
+	Loading bool
+	Error   string
+}
+
 type Snapshot struct {
 	Paths config.Paths
 	Cfg   config.Config
@@ -132,6 +141,7 @@ type Snapshot struct {
 	PitchSemitones            int
 	CrossfadeActive           bool
 	Lyrics                    LyricsState
+	TrackInfo                 TrackInfoState
 	LyricsActive              bool
 	LyricsDocument            LyricsDocument
 	LyricsActiveIndex         int
@@ -139,6 +149,7 @@ type Snapshot struct {
 	DownloadStats             downloads.Stats
 	DownloadedSongIDs         map[string]bool
 	Wrapped                   WrappedState
+	Radar                     RadarState
 	Mixes                     []discover.Mix
 	MixesReady                bool
 	Accent                    string
@@ -265,6 +276,9 @@ type App struct {
 	lyricsDoc       LyricsDocument
 	lyricsActiveIdx int
 
+	trackInfo    TrackInfoState
+	trackInfoSeq uint64
+
 	downloads *downloads.Manager
 
 	playHistory     *history.Store
@@ -277,6 +291,15 @@ type App struct {
 	mixes      []discover.Mix
 	mixesReady bool
 	mixesNonce int64
+
+	radar             RadarState
+	radarSeq          uint64
+	radarHidden       map[string]bool
+	radarUnfollowed   []subsonic.ArtistRef
+	radarTracks       map[string]radarTrackCache
+	radarTrackLoading map[string]bool
+	radarTrackErrors  map[string]string
+	radarCatalog      *radarCatalogClient
 
 	discord           *discordrpc.Client
 	discordActive     bool
@@ -332,15 +355,20 @@ func New(paths config.Paths) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		Controller:      ctrl,
-		player:          audio.New(),
-		queue:           playback.NewQueue(),
-		favOverrides:    map[string]bool{},
-		ratingOverrides: map[string]int{},
-		coverInFlight:   map[string]bool{},
-		stopCh:          make(chan struct{}),
-		route:           RouteState{Name: "home"},
-		now:             time.Now,
+		Controller:        ctrl,
+		player:            audio.New(),
+		queue:             playback.NewQueue(),
+		favOverrides:      map[string]bool{},
+		ratingOverrides:   map[string]int{},
+		coverInFlight:     map[string]bool{},
+		radarHidden:       map[string]bool{},
+		radarTracks:       map[string]radarTrackCache{},
+		radarTrackLoading: map[string]bool{},
+		radarTrackErrors:  map[string]string{},
+		radarCatalog:      newRadarCatalogClient(),
+		stopCh:            make(chan struct{}),
+		route:             RouteState{Name: "home"},
+		now:               time.Now,
 	}
 	cfg := a.Cfg.Snapshot()
 	a.userVolume = clamp01(cfg.Volume)
@@ -350,7 +378,7 @@ func New(paths config.Paths) (*App, error) {
 	a.lastPersistVolume = a.userVolume
 	a.setPlayerVolumeLocked(a.player, a.userVolume, nil)
 	a.applyEQLocked()
-	if dm, err := downloads.NewManager(paths.DownloadsDir, downloads.Options{UserAgent: "Aura/1.0"}); err == nil {
+	if dm, err := downloads.NewManager(paths.DownloadsDir, downloads.Options{UserAgent: "Aura Crossplatform/1.0"}); err == nil {
 		a.downloads = dm
 	} else {
 		a.note = "Download queue error: " + err.Error()
@@ -365,6 +393,9 @@ func New(paths config.Paths) (*App, error) {
 		a.client = a.Client()
 		a.server = a.Server()
 	}
+	a.mu.Lock()
+	a.loadRadarStoreLocked()
+	a.mu.Unlock()
 	a.startMPRIS()
 	a.startDiscord()
 	go a.tickLoop()
@@ -540,6 +571,7 @@ func (a *App) Snapshot() Snapshot {
 		PitchSemitones:         a.pitchSemitones,
 		CrossfadeActive:        a.crossfadeActive,
 		Lyrics:                 lyricsState,
+		TrackInfo:              a.trackInfo,
 		LyricsActive:           a.lyricsActive,
 		LyricsDocument:         lyricsDoc,
 		LyricsActiveIndex:      a.lyricsActiveIdx,
@@ -547,6 +579,7 @@ func (a *App) Snapshot() Snapshot {
 		DownloadStats:          downloadStats,
 		DownloadedSongIDs:      downloadedSongIDs,
 		Wrapped:                wrappedState,
+		Radar:                  a.radarStateSnapshotLocked(),
 		Mixes:                  a.mixes,
 		MixesReady:             a.mixesReady,
 		Accent:                 accent,
@@ -733,6 +766,9 @@ func (a *App) onConnectedLocked(srv subsonic.Server) {
 	a.genresLoaded = false
 	a.genresLoading = false
 	a.scan = LibraryScanState{}
+	a.trackInfoSeq++
+	a.trackInfo = TrackInfoState{}
+	a.loadRadarStoreLocked()
 	if a.note == "" || a.note == "Not connected" {
 		a.setNoteLocked(ServerDisplayName(srv))
 	}
@@ -824,7 +860,8 @@ func (a *App) selectRouteLocked(route string) {
 			a.generateMixesLocked()
 		}
 	case "radar":
-		a.route = RouteState{Name: "placeholder", Title: "Radar", Subtitle: "New releases from artists you play", Message: "Radar is coming in a later phase."}
+		a.route = RouteState{Name: "radar", Title: "Radar", Subtitle: "New releases from your artists"}
+		a.loadRadarLocked(false)
 	case "wrapped":
 		a.route = RouteState{Name: "wrapped", Title: "Wrapped"}
 		a.wrappedRef = a.nowTime()
@@ -963,6 +1000,9 @@ func (a *App) onServerSwitchedLocked(srv subsonic.Server) {
 	a.genresLoaded = false
 	a.genresLoading = false
 	a.scan = LibraryScanState{}
+	a.trackInfoSeq++
+	a.trackInfo = TrackInfoState{}
+	a.loadRadarStoreLocked()
 	a.setNoteLocked(ServerDisplayName(srv))
 	a.appendLogLocked("Switched server to " + ServerDisplayName(srv))
 	a.finalizeListenSessionLocked(false, a.nowTime())
@@ -1070,6 +1110,12 @@ func (a *App) persistPlaybackPrefsLocked() {
 func (a *App) persistPlaybackStateLocked() {
 	ordered := a.queue.Ordered()
 	pos := a.queue.Position()
+	for _, song := range ordered {
+		if strings.TrimSpace(song.PreviewURL) != "" {
+			// Preview addresses expire; don't restore a broken catalogue queue.
+			return
+		}
+	}
 	if len(ordered) > 500 {
 		ordered = ordered[:500]
 		if pos >= 500 {

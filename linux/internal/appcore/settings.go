@@ -348,6 +348,15 @@ func (a *App) SetWrappedShowOnHome(on bool) {
 
 func (a *App) SetRadarEnabled(on bool) {
 	_ = a.Cfg.Update(func(c *config.Config) { c.RadarEnabled = on })
+	a.mu.Lock()
+	if !on {
+		a.radarSeq++
+		a.radar.Loading = false
+		a.radar.Error = ""
+	} else if a.route.Name == "radar" {
+		a.loadRadarLocked(false)
+	}
+	a.mu.Unlock()
 }
 
 func (a *App) SetMixPreferences(prefs config.MixPreferences) {

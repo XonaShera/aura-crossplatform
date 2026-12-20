@@ -41,6 +41,9 @@ func (a *App) songStreamLocked(song subsonic.Song, timeOffset int) (string, map[
 			return localFileURL(path), nil, nil
 		}
 	}
+	if preview := strings.TrimSpace(song.PreviewURL); preview != "" {
+		return preview, nil, nil
+	}
 	cfg := a.Cfg.Snapshot()
 	if cfg.OfflineMode {
 		return "", nil, errOfflineNotDownloaded
@@ -430,7 +433,7 @@ func (a *App) playCurrentLocked() {
 		return
 	}
 	a.finalizeListenSessionLocked(false, a.nowTime())
-	if a.client == nil {
+	if a.client == nil && strings.TrimSpace(song.PreviewURL) == "" {
 		a.setNoteLocked("Playback error: not connected to a server")
 		return
 	}
@@ -589,7 +592,24 @@ func (a *App) seekSecondsLocked(seconds float64) {
 	}
 	now := a.nowTime()
 	a.flushListenProgressLocked(now)
-	if a.currentSong == nil || a.client == nil {
+	if a.currentSong == nil || (a.client == nil && strings.TrimSpace(a.currentSong.PreviewURL) == "") {
+		return
+	}
+	if strings.TrimSpace(a.currentSong.PreviewURL) != "" {
+		if seconds < 0 {
+			seconds = 0
+		}
+		if seconds > 30 {
+			seconds = 30
+		}
+		targetMS := int64(seconds * 1000)
+		a.seekTargetMS = targetMS
+		a.seekStarted = now
+		a.seekGraceUntil = a.seekStarted.Add(2500 * time.Millisecond)
+		a.positionMS = targetMS
+		if a.streamBaseMS == 0 && a.player.Seek(seconds) {
+			a.syncMPRISLocked()
+		}
 		return
 	}
 	targetMS := int64(seconds * 1000)
@@ -756,7 +776,7 @@ func (a *App) handleEOSLocked(now time.Time) {
 }
 
 func (a *App) maybeScrobbleLocked(pos, dur int64) {
-	if a.currentSong == nil || a.client == nil || dur <= 0 {
+	if a.currentSong == nil || a.client == nil || dur <= 0 || strings.TrimSpace(a.currentSong.PreviewURL) != "" {
 		return
 	}
 	cfg := a.Cfg.Snapshot()
@@ -1038,7 +1058,7 @@ func (a *App) enqueueDownloadsLocked(songs []subsonic.Song, group, source string
 	bitRate := downloadQualityBitRate(quality)
 	reqs := make([]downloads.EnqueueRequest, 0, len(songs))
 	for _, song := range songs {
-		if song.ID == "" {
+		if song.ID == "" || strings.TrimSpace(song.PreviewURL) != "" {
 			continue
 		}
 		job := downloadJobForSong(song, group, source)
@@ -1168,20 +1188,96 @@ func (a *App) ShowTrackPath(song subsonic.Song) {
 	}
 }
 
+// GetTrackInfo publishes the song immediately for the info window and, when a
+// server is available, refreshes it with getSong metadata in the background.
 func (a *App) GetTrackInfo(song subsonic.Song) {
-	title := song.Title
-	if title == "" {
-		title = "Unknown title"
+	a.mu.Lock()
+	a.trackInfoSeq++
+	seq := a.trackInfoSeq
+	a.trackInfo = TrackInfoState{SongID: song.ID, Song: song}
+	client := a.client
+	offline := a.Cfg != nil && a.Cfg.Snapshot().OfflineMode
+	if client == nil || song.ID == "" || offline {
+		a.mu.Unlock()
+		return
 	}
-	artist := song.Artist
-	if artist == "" {
-		artist = "Unknown artist"
+	a.trackInfo.Loading = true
+	a.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		detail, err := client.GetSong(ctx, song.ID)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.trackInfoSeq != seq || a.client != client {
+			return
+		}
+		a.trackInfo.Loading = false
+		if err != nil {
+			a.trackInfo.Error = err.Error()
+			return
+		}
+		a.trackInfo.Song = mergeTrackInfoSong(song, detail)
+	}()
+}
+
+// mergeTrackInfoSong overlays the fields returned by getSong onto the song the
+// caller already had, so a sparse server response never blanks out known data.
+func mergeTrackInfoSong(base, detail subsonic.Song) subsonic.Song {
+	out := base
+	if detail.ID != "" {
+		out.ID = detail.ID
 	}
-	if song.Album != "" {
-		a.SetNote(title + " - " + artist + " - " + song.Album)
-	} else {
-		a.SetNote(title + " - " + artist)
+	setStr := func(dst *string, v string) {
+		if v != "" {
+			*dst = v
+		}
 	}
+	setStr(&out.Title, detail.Title)
+	setStr(&out.Album, detail.Album)
+	setStr(&out.AlbumID, detail.AlbumID)
+	setStr(&out.Artist, detail.Artist)
+	setStr(&out.ArtistID, detail.ArtistID)
+	setStr(&out.Genre, detail.Genre)
+	setStr(&out.CoverArt, detail.CoverArt)
+	setStr(&out.Suffix, detail.Suffix)
+	setStr(&out.ContentType, detail.ContentType)
+	setStr(&out.Path, detail.Path)
+	setStr(&out.Starred, detail.Starred)
+	setStr(&out.Created, detail.Created)
+	if len(detail.Artists) > 0 {
+		out.Artists = append([]subsonic.ArtistRef(nil), detail.Artists...)
+	}
+	if detail.Track > 0 {
+		out.Track = detail.Track
+	}
+	if detail.DiscNumber > 0 {
+		out.DiscNumber = detail.DiscNumber
+	}
+	if detail.Year > 0 {
+		out.Year = detail.Year
+	}
+	if detail.Duration > 0 {
+		out.Duration = detail.Duration
+	}
+	if detail.BitRate > 0 {
+		out.BitRate = detail.BitRate
+	}
+	if detail.Size > 0 {
+		out.Size = detail.Size
+	}
+	if detail.PlayCount > 0 {
+		out.PlayCount = detail.PlayCount
+	}
+	if detail.UserRating > 0 {
+		out.UserRating = detail.UserRating
+	}
+	if detail.ReplayGain != nil {
+		rg := *detail.ReplayGain
+		out.ReplayGain = &rg
+	}
+	return out
 }
 
 func repeatLabel(mode playback.RepeatMode) string {

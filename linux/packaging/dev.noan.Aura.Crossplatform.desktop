@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Aura
+Name=Aura Crossplatform
 Comment=Music player for Navidrome and Subsonic
 Exec=aura %u
 Icon=aura

@@ -167,7 +167,7 @@ func lrclibGET(ctx context.Context, rawURL string) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("User-Agent", "Aura Linux/0.1 (https://github.com/noanGit/aura-crossplatform)")
+	req.Header.Set("User-Agent", "Aura Crossplatform/0.1 (https://github.com/noanGit/aura-crossplatform)")
 	req.Header.Set("Accept", "application/json")
 	resp, err := lrclibHTTP.Do(req)
 	if err != nil {
@@ -315,6 +315,13 @@ func (a *App) loadLyricsForCurrentLocked() {
 		a.lyricsSeq++
 		a.lyricsDoc = LyricsDocument{}
 		a.lyrics = LyricsState{Message: "Play a track to load lyrics."}
+		a.lyricsActiveIdx = 0
+		return
+	}
+	if strings.TrimSpace(a.currentSong.PreviewURL) != "" {
+		a.lyricsSeq++
+		a.lyricsDoc = LyricsDocument{}
+		a.lyrics = LyricsState{TrackKey: lyricsTrackKey(*a.currentSong), Message: "No lyrics for this song."}
 		a.lyricsActiveIdx = 0
 		return
 	}

@@ -85,6 +85,17 @@ func (c *Client) GetPlaylists(ctx context.Context) ([]Playlist, error) {
 	return wrapper.Playlists, nil
 }
 
+// GetSong returns the server's full metadata for one song.
+func (c *Client) GetSong(ctx context.Context, id string) (Song, error) {
+	params := url.Values{}
+	params.Set("id", id)
+	var song Song
+	if _, err := c.do(ctx, "getSong", params, "song", &song); err != nil {
+		return Song{}, err
+	}
+	return song, nil
+}
+
 func (c *Client) GetPlaylist(ctx context.Context, id string) (PlaylistWithSongs, error) {
 	params := url.Values{}
 	params.Set("id", id)

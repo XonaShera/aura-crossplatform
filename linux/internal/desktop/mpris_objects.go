@@ -159,8 +159,8 @@ func (s *Service) propsFor(iface string) map[string]dbus.Variant {
 	switch iface {
 	case rootInterface:
 		return map[string]dbus.Variant{
-			"Identity":            dbus.MakeVariant("Aura"),
-			"DesktopEntry":        dbus.MakeVariant("aura"),
+			"Identity":            dbus.MakeVariant("Aura Crossplatform"),
+			"DesktopEntry":        dbus.MakeVariant("dev.noan.Aura.Crossplatform"),
 			"SupportedUriSchemes": dbus.MakeVariant([]string{"http", "https", "file"}),
 			"SupportedMimeTypes":  dbus.MakeVariant([]string{"audio/flac", "audio/mpeg", "audio/mp4", "audio/ogg"}),
 			"CanQuit":             dbus.MakeVariant(false),

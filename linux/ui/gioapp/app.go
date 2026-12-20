@@ -66,6 +66,8 @@ type UI struct {
 	lists            map[string]*layout.List
 
 	homeShelfPages map[string]int
+	greeting       greetingAnimState
+	splash         splashState
 
 	coverCacheMu sync.Mutex
 	coverCache   map[string]*coverCacheState
@@ -93,11 +95,12 @@ type UI struct {
 	scrollRequests     map[string]float32
 
 	// pages
-	pageSongs     int
-	pageAlbums    int
-	pageArtists   int
-	pageFavorites int
-	selectedMixID string
+	pageSongs      int
+	pageAlbums     int
+	pageArtists    int
+	pageFavorites  int
+	selectedMixID  string
+	radarReleaseID string
 
 	// search
 	searchQuery      string
@@ -153,6 +156,10 @@ type UI struct {
 	serverPillRect image.Rectangle
 	mainPageRect   image.Rectangle
 
+	// track info modal
+	trackInfoOpen bool
+	trackInfoSong subsonic.Song
+
 	// playlist modals
 	playlistCreateOpen bool
 	playlistCreateSong string
@@ -195,7 +202,7 @@ func Run() (code int) {
 	initialWindow, restoreMode := restoredWindowState(core.Snapshot().Cfg)
 	ui.window = new(app.Window)
 	ui.window.Option(
-		app.Title("Aura"),
+		app.Title(appDisplayName),
 		app.Size(unit.Dp(float32(initialWindow.width)), unit.Dp(float32(initialWindow.height))),
 		app.MinSize(800, 600),
 		app.Decorated(true),
@@ -285,6 +292,11 @@ func (u *UI) startup(snap appcore.Snapshot) {
 		u.fillWelcome(snap.Server)
 		u.welcomePrefill = true
 		u.core.AutoConnect()
+		u.splash.waitingForServer = true
+		u.splash.sawConnecting = false
+	} else if snap.Connecting {
+		u.splash.waitingForServer = true
+		u.splash.sawConnecting = true
 	}
 }
 
@@ -302,6 +314,7 @@ func (u *UI) Frame(gtx layout.Context) {
 	snap := u.core.Snapshot()
 	u.syncTitleBar(snap)
 	u.syncMadeSelection(snap)
+	u.syncRadarSelection(snap)
 	th := makeTheme(snap)
 	switch snap.Route.Name {
 	case "home", "made", "radar", "wrapped", "songs", "playlists", "albums", "artists", "favorites", "downloads":
@@ -324,6 +337,18 @@ func (u *UI) Frame(gtx layout.Context) {
 	h := gtx.Constraints.Max.Y
 	u.lastWidth = w
 	u.lastHeight = h
+
+	splashNow := gtx.Now
+	if splashNow.IsZero() {
+		splashNow = time.Now()
+	}
+	u.updateSplash(splashNow, snap)
+	splashAlpha := u.splashOpacity(splashNow)
+	if u.splashOpaque() || (splashAlpha >= 0.999 && !u.splash.done) {
+		u.drawSplashOverlay(gtx, splashNow, w, h, snap, false)
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})
+		return
+	}
 
 	// read global pointer position (pass-through)
 	u.readRootPointer(gtx)
@@ -401,6 +426,9 @@ func (u *UI) Frame(gtx layout.Context) {
 	}
 	if u.update.modalOpen {
 		u.drawUpdateModal(gtx, th, w, h)
+	}
+	if !u.splash.done {
+		u.drawSplashOverlay(gtx, splashNow, w, h, snap, true)
 	}
 
 	// register global pointer tracker last so it sees all events, but passes them through
@@ -756,7 +784,7 @@ func (u *UI) drawTopBar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, r
 		tr.Pop()
 		title := snap.Route.Title
 		if title == "" {
-			title = "Aura"
+			title = appDisplayName
 		}
 		u.drawTextRow(gtx, image.Rect(50, 0, W-220, H), i18n.T(title), textOptions{size: 14, color: colText, bold: true})
 		note := i18n.T(snap.Note)
@@ -813,15 +841,15 @@ func (u *UI) drawWelcome(gtx layout.Context, snap appcore.Snapshot) {
 
 	pad := gtx.Dp(unit.Dp(40))
 	titleY := int(float64(H) * 0.30)
-	u.drawTextAt(gtx, pad, titleY, "aura", textOptions{size: 96, color: colText, heading: true})
-	subY := titleY + gtx.Sp(96) + gtx.Dp(unit.Dp(8))
+	_, brandH := u.drawBrandWordmark(gtx, pad, titleY, unit.Sp(88), unit.Sp(19), colText, colTextDim)
+	subY := titleY + brandH + gtx.Dp(unit.Dp(16))
 	u.drawTextRect(gtx, image.Rect(pad, subY, panelW-pad, subY+gtx.Sp(18)*3+gtx.Dp(unit.Dp(10))),
 		i18n.T("Your library. Your server.")+"\n"+i18n.T("Nothing in between."),
 		textOptions{size: 18, color: colTextDim, wrapWords: true})
 	footH := gtx.Sp(13) * 3
 	footY := H - gtx.Dp(unit.Dp(54)) - footH
 	u.drawTextRect(gtx, image.Rect(pad, footY, panelW-pad, footY+footH),
-		i18n.T("Aura plays a Navidrome or Subsonic library you already host."),
+		i18n.T("Aura Crossplatform plays a Navidrome or Subsonic library you already host."),
 		textOptions{size: 13, color: colMuted, wrapWords: true})
 
 	// Right side: the connect form.
@@ -988,7 +1016,8 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 	// made the gaps look cramped and uneven between entries.
 	dp := func(v float32) int { return gtx.Dp(unit.Dp(v)) }
 	headerTop := dp(94)
-	u.drawTextAt(gtx, gtx.Dp(unit.Dp(14)), headerTop, "aura", textOptions{size: 46, color: colText, heading: true})
+	brandTop := headerTop - dp(4)
+	_, sidebarBrandH := u.drawBrandWordmark(gtx, gtx.Dp(unit.Dp(14)), brandTop, unit.Sp(40), unit.Sp(10.5), colText, colTextDim)
 
 	// History arrows always keep their fixed places (< back, > forward, collapse)
 	// so the forward button never replaces the back button when history changes.
@@ -1026,7 +1055,7 @@ func (u *UI) drawSidebar(gtx layout.Context, snap appcore.Snapshot, th uiTheme, 
 
 	// Capsule search field in the sidebar.
 	searchX := gtx.Dp(unit.Dp(14))
-	searchY := headerTop + dp(54) + dp(8)
+	searchY := brandTop + sidebarBrandH + dp(10)
 	searchW := W - searchX*2
 	searchH := dp(38)
 	localSearch := image.Rect(searchX, searchY, searchX+searchW, searchY+searchH)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +26,9 @@ func (a *App) CoverPath(coverID string, size int) string {
 	if coverID == "" {
 		return ""
 	}
+	trimmed := strings.TrimSpace(coverID)
+	remoteURL := strings.HasPrefix(strings.ToLower(trimmed), "https://") ||
+		strings.HasPrefix(strings.ToLower(trimmed), "http://")
 	a.mu.Lock()
 	client := a.client
 	paths := a.Paths
@@ -36,7 +41,7 @@ func (a *App) CoverPath(coverID string, size int) string {
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
 		return path
 	}
-	if client == nil {
+	if !remoteURL && client == nil {
 		return ""
 	}
 	key := fmt.Sprintf("%s|%d", coverID, size)
@@ -47,7 +52,11 @@ func (a *App) CoverPath(coverID string, size int) string {
 	}
 	a.coverInFlight[key] = true
 	a.mu.Unlock()
-	go a.fetchCover(client, coverID, size, path, key)
+	if remoteURL {
+		go a.fetchRemoteCover(trimmed, path, key)
+	} else {
+		go a.fetchCover(client, coverID, size, path, key)
+	}
 	return ""
 }
 
@@ -87,6 +96,61 @@ func (a *App) fetchCover(client *subsonic.Client, coverID string, size int, path
 	if err := os.Rename(tmpName, path); err != nil {
 		return
 	}
+}
+
+var remoteCoverHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+func writeCoverFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".cover-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
+// fetchRemoteCover caches a catalogue cover URL (for example Deezer artwork)
+// beside the server's covers, without sending the server's auth headers.
+func (a *App) fetchRemoteCover(rawURL, path, key string) {
+	defer func() {
+		a.mu.Lock()
+		delete(a.coverInFlight, key)
+		a.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return
+	}
+	resp, err := remoteCoverHTTPClient.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return
+	}
+	if ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type"))); ct != "" && !strings.HasPrefix(ct, "image/") {
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 24<<20))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	_ = writeCoverFile(path, data)
 }
 
 // CoverPathForSong resolves a song's cover ID, falling back to album/track IDs.

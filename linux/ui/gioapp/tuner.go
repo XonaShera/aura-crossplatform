@@ -54,7 +54,7 @@ func (u *UI) drawTunerOverlay(gtx layout.Context, snap appcore.Snapshot, th uiTh
 	glassPanel(gtx, rect, dp(14))
 	withRect(gtx, rect, func(g layout.Context) layout.Dimensions {
 		padX := dp(16)
-		u.drawTextRow(g, image.Rect(padX, dp(14), pw-padX, dp(36)), i18n.T("Tuner"),
+		u.drawTextRow(g, image.Rect(padX, dp(14), pw-padX, dp(36)), i18n.T("Pitch"),
 			textOptions{size: 16, color: colText, bold: true})
 		rangeLabel := fmt.Sprintf("−%d…+%d", appcore.MaxPitchSemitones, appcore.MaxPitchSemitones)
 		u.drawTextRow(g, image.Rect(pw-padX-dp(80), dp(14), pw-padX, dp(36)), rangeLabel,

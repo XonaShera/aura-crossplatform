@@ -175,7 +175,7 @@ func (u *UI) drawUpdateModal(gtx layout.Context, th uiTheme, W, H int) {
 		if downloading {
 			bodyBottom = by - pg.Dp(unit.Dp(34))
 		}
-		body := i18n.Tf("A new version of Aura is available: v%s (current: v%s). Download it now? Aura will restart after installing.", rel.Version, appcore.AppVersion)
+		body := i18n.Tf("A new version of Aura Crossplatform is available: v%s (current: v%s). Download it now? Aura Crossplatform will restart after installing.", rel.Version, appcore.AppVersion)
 		bodyCol := colTextDim
 		if u.update.errMsg != "" {
 			body = i18n.Tf("Update failed: %s", u.update.errMsg)

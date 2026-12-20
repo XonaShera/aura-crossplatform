@@ -951,6 +951,10 @@ func (u *UI) drawPage(gtx layout.Context, snap appcore.Snapshot, th uiTheme, w, 
 		if u.madeDetailVisible(snap) {
 			key += ":" + u.selectedMixID
 		}
+	case "radar":
+		if u.radarReleaseID != "" {
+			key += ":" + u.radarReleaseID
+		}
 	}
 	u.scrollArea(gtx, key, func(gtx layout.Context) layout.Dimensions {
 		var body layout.Widget
@@ -961,6 +965,8 @@ func (u *UI) drawPage(gtx layout.Context, snap appcore.Snapshot, th uiTheme, w, 
 			body = u.playlistsBody(snap, th)
 		case "made":
 			body = u.madeBody(snap, th)
+		case "radar":
+			body = u.radarBody(snap, th)
 		case "wrapped":
 			body = u.wrappedBody(snap, th)
 		case "downloads":
@@ -999,51 +1005,6 @@ func (u *UI) placeholderBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 }
 
 // --- Home ---
-
-func (u *UI) homeGreetingWidget(snap appcore.Snapshot) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		W := gtx.Constraints.Max.X
-		cfg := snap.Cfg
-		style := strings.ToLower(strings.TrimSpace(cfg.HomeTitleStyle))
-		if style == "" {
-			style = "server"
-		}
-		y := 0
-		if style != "none" {
-			title := greetingText()
-			if style == "custom" {
-				if custom := strings.TrimSpace(cfg.HomeCustomTitle); custom != "" {
-					title = custom
-				}
-			}
-			titleB := u.drawText(gtx, title, textOptions{size: 90, color: colText, heading: true})
-			y = titleB.Size.Y + gtx.Dp(unit.Dp(2))
-		}
-		parts := make([]string, 0, 4)
-		if style == "server" {
-			if name := appcore.ServerDisplayName(snap.Server); name != "" {
-				parts = append(parts, name)
-			}
-		}
-		if cfg.ShowStatsOnHome {
-			if n := len(snap.LibrarySongs); n > 0 {
-				parts = append(parts, i18n.NSongs(n))
-			}
-			if n := len(snap.LibraryAlbums); n > 0 {
-				parts = append(parts, i18n.NAlbums(n))
-			}
-			if n := len(snap.Playlists); n > 0 {
-				parts = append(parts, i18n.NPlaylists(n))
-			}
-		}
-		if len(parts) > 0 {
-			sd := u.drawTextFlow(gtx, 0, y, W, strings.Join(parts, "  ·  "), textOptions{size: 15, color: colTextDim})
-			y += sd.Size.Y
-		}
-		return layout.Dimensions{Size: image.Pt(W, y+gtx.Dp(unit.Dp(12)))}
-	}
-}
 
 func (u *UI) homeQuickPicks(gtx layout.Context, keyPrefix string, albums []subsonic.Album, th uiTheme, snap appcore.Snapshot) layout.Dimensions {
 	W := gtx.Constraints.Max.X
@@ -1447,20 +1408,6 @@ func (u *UI) homeBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 		children = append(children, u.emptyMsg(i18n.T("No albums found yet. Scan your library and they will show up here.")))
 	}
 	return u.vstack(0, children...)
-}
-
-func greetingText() string {
-	hour := time.Now().Hour()
-	switch {
-	case hour < 5 || hour >= 22:
-		return i18n.T("Good night")
-	case hour < 12:
-		return i18n.T("Good morning")
-	case hour < 17:
-		return i18n.T("Good afternoon")
-	default:
-		return i18n.T("Good evening")
-	}
 }
 
 // --- Songs / Albums / Artists ---

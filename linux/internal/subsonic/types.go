@@ -76,6 +76,9 @@ type Song struct {
 	Starred     string          `json:"starred"`
 	Created     string          `json:"created"`
 	ReplayGain  *ReplayGainInfo `json:"replayGain,omitempty"`
+	// PreviewURL is set for songs that stream a short catalogue preview rather
+	// than a Subsonic track; it is never read from server JSON.
+	PreviewURL string `json:"-"`
 }
 
 type Album struct {

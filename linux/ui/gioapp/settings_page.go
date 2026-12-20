@@ -937,7 +937,12 @@ func (u *UI) settingsServersPane(snap appcore.Snapshot, th uiTheme) layout.Widge
 					u.drawTextRow(rg, image.Rect(6, 6, textRight, 28), appcore.ServerDisplayName(server), textOptions{size: 14, color: colText})
 					u.drawTextRow(rg, image.Rect(6, 26, textRight, 46), server.URL+"  /  "+server.Username, textOptions{size: 12, color: colMuted})
 					if server.ID == cfg.CurrentServer {
-						u.drawTextRow(rg, image.Rect(W-150, 0, W-82, rowH), i18n.T("Active"), textOptions{size: 12, color: th.accent, bold: true, align: text.End})
+						withRect(rg, image.Rect(W-150, (rowH-32)/2, W-82, (rowH+32)/2), func(g layout.Context) layout.Dimensions {
+							layout.Center.Layout(g, func(cg layout.Context) layout.Dimensions {
+								return u.drawText(cg, i18n.T("Active"), textOptions{size: 12, color: th.accent, bold: true})
+							})
+							return layout.Dimensions{Size: image.Pt(68, 32)}
+						})
 					} else {
 						withRect(rg, image.Rect(W-150, (rowH-32)/2, W-82, (rowH+32)/2), func(g layout.Context) layout.Dimensions {
 							u.button(g, "settings:servers:use:"+server.ID, buttonSpec{Label: i18n.T("Use"), W: 68, H: 32, Flat: true, TextSize: 13}, th, func() {
@@ -1294,7 +1299,7 @@ func (u *UI) settingsLibraryPane(snap appcore.Snapshot, th uiTheme) layout.Widge
 			}
 			children = append(children, u.settingsToggleRow(fmt.Sprintf("settings:library:folder:%d", folder.ID), title, "", selected, th, onToggle))
 		}
-		children = append(children, u.settingsNote(i18n.T("Choose which music folders from your server Aura should use."), colMuted))
+		children = append(children, u.settingsNote(i18n.T("Choose which music folders from your server Aura Crossplatform should use."), colMuted))
 		items = append(items, u.settingsCard(i18n.T("Music Folders"), children...))
 	}
 
@@ -2077,7 +2082,7 @@ func (u *UI) settingsLastfmPane(snap appcore.Snapshot, th uiTheme) layout.Widget
 
 func (u *UI) settingsRadarPane(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	cfg := snap.Cfg
-	return u.settingsStack(
+	cards := []layout.Widget{
 		u.settingsPaneHeading(i18n.T("Release Radar")),
 		u.settingsCard(i18n.T("Release Radar"),
 			u.settingsToggleRow("settings:radar:on-home", i18n.T("Show Radar on Home"), "", cfg.RadarEnabled, th, func(v bool) {
@@ -2085,7 +2090,42 @@ func (u *UI) settingsRadarPane(snap appcore.Snapshot, th uiTheme) layout.Widget 
 			}),
 			u.settingsNote(i18n.T("New releases from the artists you play most, found in Deezer's public catalogue. Only artist names are sent."), colMuted),
 		),
-	)
+	}
+	if len(snap.Radar.Unfollowed) > 0 {
+		children := []layout.Widget{
+			u.settingsNote(i18n.T("Their new releases come back to the radar at its next daily pass."), colMuted),
+		}
+		for i, a := range snap.Radar.Unfollowed {
+			idx := i
+			artist := a
+			children = append(children, func(gtx layout.Context) layout.Dimensions {
+				W := gtx.Constraints.Max.X
+				if W <= 0 {
+					W = gtx.Constraints.Min.X
+				}
+				if W <= 0 {
+					W = gtx.Dp(unit.Dp(360))
+				}
+				gtx.Constraints.Min.X = W
+				H := gtx.Dp(unit.Dp(36))
+				name := strings.TrimSpace(artist.Name)
+				if name == "" {
+					name = i18n.T("Unknown artist")
+				}
+				btnW := gtx.Dp(unit.Dp(96))
+				u.drawTextRow(gtx, image.Rect(0, 0, maxInt(40, W-btnW-gtx.Dp(unit.Dp(10))), H), name, textOptions{size: 14, color: colText})
+				withRect(gtx, image.Rect(W-btnW, 0, W, H), func(bg layout.Context) layout.Dimensions {
+					u.button(bg, fmt.Sprintf("settings:radar:follow:%d", idx), buttonSpec{Label: i18n.T("Follow"), W: btnW, H: H, Flat: true, TextSize: 13}, th, func() {
+						u.core.FollowRadarArtist(artist)
+					})
+					return layout.Dimensions{Size: image.Pt(btnW, H)}
+				})
+				return layout.Dimensions{Size: image.Pt(W, H)}
+			})
+		}
+		cards = append(cards, u.settingsCard(i18n.T("Unfollowed Artists"), children...))
+	}
+	return u.settingsStack(cards...)
 }
 
 // --- 10. Appearance ---
@@ -2194,7 +2234,7 @@ func (u *UI) settingsAppearancePane(snap appcore.Snapshot, th uiTheme) layout.Wi
 func (u *UI) settingsTranslationPane(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	items := []layout.Widget{
 		u.settingsPaneHeading(i18n.T("Every Line, Understood")),
-		u.settingsNote(i18n.T("Aura can translate any song into your language with Google Gemini, line by line, right beside the lyrics."), colTextDim),
+		u.settingsNote(i18n.T("Aura Crossplatform can translate any song into your language with Google Gemini, line by line, right beside the lyrics."), colTextDim),
 	}
 
 	if !snap.GeminiConfigured {
@@ -2454,7 +2494,7 @@ func (u *UI) settingsAboutPane(snap appcore.Snapshot, th uiTheme) layout.Widget 
 			Key:  "settings:about:copy-version",
 			Spec: buttonSpec{Label: i18n.T("Copy"), Flat: true},
 			OnClick: func() {
-				u.settingsClipboardText = "Aura " + appcore.AppVersion
+				u.settingsClipboardText = appDisplayName + " " + appcore.AppVersion
 				u.settingsVersionCopied = true
 			},
 		}),

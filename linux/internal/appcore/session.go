@@ -69,6 +69,8 @@ func (a *App) Logout() {
 	a.lyricsActive = false
 	a.lyricsDoc = LyricsDocument{}
 	a.lyricsActiveIdx = 0
+	a.trackInfoSeq++
+	a.trackInfo = TrackInfoState{}
 
 	a.playlists = nil
 	a.playlistsLoaded = false
@@ -100,6 +102,13 @@ func (a *App) Logout() {
 	a.ratingOverrides = map[string]int{}
 	a.mixes = nil
 	a.mixesReady = false
+	a.radarSeq++
+	a.radar = RadarState{}
+	a.radarHidden = map[string]bool{}
+	a.radarUnfollowed = nil
+	a.radarTracks = map[string]radarTrackCache{}
+	a.radarTrackLoading = map[string]bool{}
+	a.radarTrackErrors = map[string]string{}
 
 	a.genresSeq++
 	a.genres = nil

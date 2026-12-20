@@ -16,7 +16,7 @@ func (a *App) incognitoEnabled() bool {
 // flags are pre-marked so leaving Incognito mid-track does not suddenly
 // scrobble or count the already-running track.
 func (a *App) resetTrackTrackingLocked() {
-	suppressed := a.incognitoEnabled()
+	suppressed := a.incognitoEnabled() || (a.currentSong != nil && a.currentSong.PreviewURL != "")
 	a.scrobbleSubmitted = suppressed
 	a.nowPlayingSubmitted = suppressed
 	if a.currentSong != nil {

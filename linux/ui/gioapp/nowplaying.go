@@ -169,7 +169,7 @@ func (u *UI) drawNowPlayingArtwork(gtx layout.Context, snap appcore.Snapshot, W,
 	song := snap.CurrentSong
 	title := i18n.T("Nothing playing")
 	artist := ""
-	coverTitle, coverKey, coverID := "Aura", "Aura", ""
+	coverTitle, coverKey, coverID := appDisplayName, appDisplayName, ""
 	if song != nil {
 		title = song.Title
 		if title == "" {
