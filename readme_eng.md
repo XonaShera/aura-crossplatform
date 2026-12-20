@@ -39,7 +39,6 @@ More details: [Privacy Policy](privacy_eng.md) ([Русский](PRIVACY.md)).
 - `win-x86/aura.exe` — previous Windows x86 GUI build (0.11.0);
 - `win-x64/aura.exe` — ready-to-run Windows x64 GUI build (Vulkan renderer);
 - `PRIVACY.md` — privacy policy;
-- `aura_done_list.md` — porting history, completed work, and known limitations;
 - `linux/README.md` — architecture and feature details.
 
 ## Dependencies
