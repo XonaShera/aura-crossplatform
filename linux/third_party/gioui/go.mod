@@ -16,3 +16,6 @@ require (
 require golang.org/x/net v0.48.0
 
 require github.com/godbus/dbus/v5 v5.2.2
+
+// Local shader patch: expose SPIR-V bytecode on Windows as well.
+replace gioui.org/shader => ../shader

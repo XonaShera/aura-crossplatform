@@ -45,12 +45,13 @@ desktop-install:
 	-command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$(HOME)/.local/share/icons/hicolor" >/dev/null 2>&1
 	-command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1
 
-# Cross-compile the pure-Go Windows build (no cgo). Resource files in
-# cmd/aura/rsrc_windows_*.syso embed the icon and DPI-aware manifest.
+# Cross-compile the Windows build with Vulkan through Zig's C toolchain.
+# Resource files in cmd/aura/rsrc_windows_*.syso embed the icon and DPI-aware
+# manifest.
 windows: windows-386
 
 windows-386:
-	GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o ../win-x86/aura.exe ./cmd/aura
+	CGO_ENABLED=1 GOOS=windows GOARCH=386 CC="zig cc -target x86-windows-gnu" go build -ldflags="-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows" -o ../win-x86/aura.exe ./cmd/aura
 
 windows-amd64:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o ../win-x64/aura.exe ./cmd/aura
+	CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="zig cc -target x86_64-windows-gnu" go build -ldflags="-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows" -o ../win-x64/aura.exe ./cmd/aura

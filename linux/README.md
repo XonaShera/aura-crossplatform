@@ -6,9 +6,12 @@ Apple-версии остаются в `../Aura` как эталон повед�
 ## Сборка и запуск
 
 Нужны Go 1.27+, `gcc`, `pkg-config`, GStreamer 1.x с плагинами
-`base`, `good`, `bad`, `ugly`, а также системные библиотеки для Gio:
-X11 (`libX11`, `libxkbcommon`) и/или Wayland (`libwayland-client`), EGL и
-GLES2/OpenGL. GTK/libadwaita больше не требуются.
+`base`, `good`, `bad`, `ugly`, Vulkan-заголовки (`vulkan-headers` /
+`libvulkan-dev`) и системные библиотеки для Gio:
+X11 (`libX11`, `libxkbcommon`) и/или Wayland (`libwayland-client`), а также
+EGL/GLES2/OpenGL (остаются в зависимостях форка Gio). Рендеринг идёт через
+Vulkan, поэтому во время работы нужны `libvulkan.so.1` и Vulkan-драйвер GPU.
+GTK/libadwaita не требуются.
 
 ```sh
 cd linux
@@ -24,7 +27,7 @@ make static
 упаковывает его вместе с нужными shared-библиотеками и glibc-загрузчиком в
 статический Go-launcher (CGO_ENABLED=0). При первом запуске runtime
 распаковывается в `~/.cache/aura-static/`, системными остаются только
-GPU/EGL-драйвер (Mesa) и звуковой сервер (PipeWire/PulseAudio/ALSA).
+GPU/Vulkan-драйвер и звуковой сервер (PipeWire/PulseAudio/ALSA).
 
 Проверки:
 
@@ -33,16 +36,18 @@ go test ./...
 go vet ./...
 ```
 
-### Windows (кросс-сборка без cgo)
+### Windows (кросс-сборка cgo + Zig, Vulkan)
 
 ```sh
 cd linux
 make windows-386       # -> ../win-x86/aura.exe (или make windows-amd64)
 ```
 
-Windows-сборка не требует MinGW/GStreamer: аудиовыход реализован на чистом Go
-(HTTP + декодеры `go-mp3` и `mewkiz/flac` + `winmm.dll` waveOut), а иконка и
-DPI-манифест встроены в `.syso`-ресурсы `cmd/aura/rsrc_windows_*.syso`.
+Windows-сборка использует cgo и `zig cc` (Vulkan-заголовки уже лежат в
+`third_party/gioui/internal/vk/include`, Vulkan SDK не требуется); рендеринг
+идёт через Vulkan (`vulkan-1.dll` из драйвера GPU). Аудиовыход остаётся на
+чистом Go (HTTP + декодеры `go-mp3` и `mewkiz/flac` + `winmm.dll` waveOut),
+иконка и DPI-манифест встроены в `.syso`-ресурсы `cmd/aura/rsrc_windows_*.syso`.
 В качестве Lossless Windows запрашивает оригинальные FLAC/MP3 (`format=raw`),
 в остальных качествах сервер транскодирует поток в MP3; локально скачанные
 MP3/FLAC тоже воспроизводятся.

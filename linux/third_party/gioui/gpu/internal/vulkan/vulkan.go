@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build (linux || freebsd) && !novulkan
+//go:build (linux || freebsd || (windows && cgo)) && !novulkan
 
 package vulkan
 
@@ -103,6 +103,11 @@ type Pipeline struct {
 	desc       *descPool
 }
 
+type descKey struct {
+	tex [texUnits]*Texture
+	buf [storageUnits]*Buffer
+}
+
 type descPool struct {
 	layout     vk.PipelineLayout
 	descLayout vk.DescriptorSetLayout
@@ -112,6 +117,9 @@ type descPool struct {
 	texBinds   []int
 	imgBinds   []int
 	bufBinds   []int
+	// cache reuses descriptor sets for identical texture/buffer bindings
+	// across draws and frames instead of updating a new set for every op.
+	cache map[descKey]vk.DescriptorSet
 }
 
 type Buffer struct {
@@ -222,9 +230,6 @@ func (b *Backend) resetPipes() {
 			// Released pipeline.
 			b.allPipes = append(b.allPipes[:i], b.allPipes[:i+1]...)
 			continue
-		}
-		if p.desc.size > 0 {
-			p.desc.size = 0
 		}
 	}
 }
@@ -550,6 +555,7 @@ func createPipelineLayout(d vk.Device, src shader.Sources, ranges []vk.PushConst
 		imgBinds:   imgBinds,
 		layout:     layout,
 		descLayout: descLayout,
+		cache:      make(map[descKey]vk.DescriptorSet),
 	}
 	return descPool, nil
 }
@@ -731,6 +737,20 @@ func (p *descPool) release(d vk.Device) {
 }
 
 func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPoint vk.PipelineBindPoint, texBinds [texUnits]*Texture, bufBinds [storageUnits]*Buffer) {
+	var key descKey
+	for _, bind := range p.texBinds {
+		key.tex[bind] = texBinds[bind]
+	}
+	for _, bind := range p.imgBinds {
+		key.tex[bind] = texBinds[bind]
+	}
+	for _, bind := range p.bufBinds {
+		key.buf[bind] = bufBinds[bind]
+	}
+	if descSet, ok := p.cache[key]; ok {
+		vk.CmdBindDescriptorSets(cmdBuf, bindPoint, p.layout, 0, []vk.DescriptorSet{descSet})
+		return
+	}
 	if p.size == len(p.sets) {
 		l := p.descLayout
 		if l == 0 {
@@ -767,6 +787,8 @@ func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPo
 		}
 		p.sets = sets
 		p.size = 0
+		// Cached sets belong to the previous descriptor pool.
+		p.cache = make(map[descKey]vk.DescriptorSet)
 	}
 	descSet := p.sets[p.size]
 	p.size++
@@ -785,6 +807,7 @@ func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPo
 		write := vk.BuildWriteDescriptorSetBuffer(descSet, bind, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER, buf.buf)
 		vk.UpdateDescriptorSet(b.dev, write)
 	}
+	p.cache[key] = descSet
 	vk.CmdBindDescriptorSets(cmdBuf, bindPoint, p.layout, 0, []vk.DescriptorSet{descSet})
 }
 

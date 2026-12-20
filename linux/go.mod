@@ -24,3 +24,6 @@ require (
 
 // Local patch: tolerate GetPointerInfo failures (Wine/older pointer stacks).
 replace gioui.org => ./third_party/gioui
+
+// Vulkan shader bytecode must also be published on Windows.
+replace gioui.org/shader => ./third_party/shader

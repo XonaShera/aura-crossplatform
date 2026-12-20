@@ -167,6 +167,12 @@ type window struct {
 		time  time.Duration
 		steps image.Point
 		dist  f32.Point
+		// axis_value120 carries high-resolution wheel steps (120 = one
+		// detent) on wl_pointer v8+. Prefer it over the continuous axis
+		// distance, which some compositors report as only ~15 px per notch.
+		v120  f32.Point
+		v120X bool
+		v120Y bool
 	}
 	pointerBtns pointer.Buttons
 	lastPos     f32.Point
@@ -728,9 +734,13 @@ func gio_onRegistryGlobal(data unsafe.Pointer, reg *C.struct_wl_registry, name C
 		if d.seat != nil {
 			break
 		}
-		s := (*C.struct_wl_seat)(C.wl_registry_bind(reg, name, &C.wl_seat_interface, 5))
+		seatVersion := version
+		if seatVersion > 8 {
+			seatVersion = 8
+		}
+		s := (*C.struct_wl_seat)(C.wl_registry_bind(reg, name, &C.wl_seat_interface, seatVersion))
 		if s == nil {
-			// No support for v5 protocol.
+			// No support for a usable seat protocol version.
 			break
 		}
 		d.seat = &wlSeat{
@@ -1060,6 +1070,34 @@ func gio_onPointerAxisStop(data unsafe.Pointer, p *C.struct_wl_pointer, t, axis 
 	s := callbackLoad(data).(*wlSeat)
 	w := s.pointerFocus
 	w.fling.start = true
+}
+
+//export gio_onPointerAxisValue120
+func gio_onPointerAxisValue120(data unsafe.Pointer, p *C.struct_wl_pointer, axis C.uint32_t, value120 C.int32_t) {
+	s := callbackLoad(data).(*wlSeat)
+	w := s.pointerFocus
+	if w == nil {
+		return
+	}
+	// One wheel detent is 120 units; map it to 100 logical pixels, matching
+	// the Qt/Wayland wheel distance. Fractional hi-res wheel deltas remain
+	// proportional and are accumulated as floats until gesture.Scroll emits
+	// whole pixels.
+	v := float32(value120) * (100.0 / 120.0)
+	w.resetFling()
+	switch axis {
+	case C.WL_POINTER_AXIS_HORIZONTAL_SCROLL:
+		w.scroll.v120.X += v
+		w.scroll.v120X = true
+	case C.WL_POINTER_AXIS_VERTICAL_SCROLL:
+		if w.disp.xkb.Modifiers() == key.ModShift {
+			w.scroll.v120.X += v
+			w.scroll.v120X = true
+		} else {
+			w.scroll.v120.Y += v
+			w.scroll.v120Y = true
+		}
+	}
 }
 
 //export gio_onPointerAxisDiscrete
@@ -1859,26 +1897,36 @@ func (w *window) flushScroll() {
 	}
 	// The Wayland reported scroll distance for
 	// discrete scroll axes is only 10 pixels, where
-	// 100 seems more appropriate.
+	// 100 seems more appropriate. Prefer hi-res axis_value120 when the
+	// compositor provides it (already converted to logical pixels).
 	const discreteScale = 10
-	if w.scroll.steps.X != 0 {
-		w.scroll.dist.X *= discreteScale
+	dist := w.scroll.dist
+	if w.scroll.v120X {
+		dist.X = w.scroll.v120.X
+	} else if w.scroll.steps.X != 0 {
+		dist.X *= discreteScale
 	}
-	if w.scroll.steps.Y != 0 {
-		w.scroll.dist.Y *= discreteScale
+	if w.scroll.v120Y {
+		dist.Y = w.scroll.v120.Y
+	} else if w.scroll.steps.Y != 0 {
+		dist.Y *= discreteScale
 	}
-	total := w.scroll.dist.Add(fling)
+	total := dist.Add(fling)
 	if total == (f32.Point{}) {
 		return
 	}
-	if w.scroll.steps == (image.Point{}) {
-		w.fling.xExtrapolation.SampleDelta(w.scroll.time, -w.scroll.dist.X)
-		w.fling.yExtrapolation.SampleDelta(w.scroll.time, -w.scroll.dist.Y)
+	discrete := w.scroll.steps != (image.Point{}) || w.scroll.v120X || w.scroll.v120Y
+	if !discrete {
+		w.fling.xExtrapolation.SampleDelta(w.scroll.time, -dist.X)
+		w.fling.yExtrapolation.SampleDelta(w.scroll.time, -dist.Y)
 	}
 	// Zero scroll distance prior to calling ProcessEvent, otherwise we may recursively
 	// re-process the scroll distance.
 	w.scroll.dist = f32.Point{}
 	w.scroll.steps = image.Point{}
+	w.scroll.v120 = f32.Point{}
+	w.scroll.v120X = false
+	w.scroll.v120Y = false
 	w.ProcessEvent(pointer.Event{
 		Kind:      pointer.Scroll,
 		Source:    pointer.Mouse,
@@ -2117,25 +2165,21 @@ func (w *window) EditorStateChanged(old, new editorState) {
 }
 
 func (w *window) NewContext() (context, error) {
-	var firstErr error
-	if f := newWaylandEGLContext; f != nil {
-		c, err := f(w)
-		if err == nil {
-			return c, nil
-		}
-		firstErr = err
-	}
 	if f := newWaylandVulkanContext; f != nil {
 		c, err := f(w)
 		if err == nil {
 			return c, nil
 		}
-		firstErr = err
+		return nil, err
 	}
-	if firstErr != nil {
-		return nil, firstErr
+	if f := newWaylandEGLContext; f != nil {
+		c, err := f(w)
+		if err == nil {
+			return c, nil
+		}
+		return nil, err
 	}
-	return nil, errors.New("wayland: no available GPU backends")
+	return nil, errors.New("wayland: Vulkan is required but not available in this build")
 }
 
 // detectUIScale reports the system UI scale, or 1.0 if it fails.

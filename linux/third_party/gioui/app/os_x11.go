@@ -126,30 +126,25 @@ var (
 	newX11VulkanContext func(w *x11Window) (context, error)
 )
 
-// X11 and Vulkan doesn't work reliably on NVIDIA systems.
-// See https://gioui.org/issue/347.
-const vulkanBuggy = true
+// Vulkan is the only GPU backend used by Aura.
+const vulkanBuggy = false
 
 func (w *x11Window) NewContext() (context, error) {
-	var firstErr error
-	if f := newX11VulkanContext; f != nil && !vulkanBuggy {
+	if f := newX11VulkanContext; f != nil {
 		c, err := f(w)
 		if err == nil {
 			return c, nil
 		}
-		firstErr = err
+		return nil, err
 	}
 	if f := newX11EGLContext; f != nil {
 		c, err := f(w)
 		if err == nil {
 			return c, nil
 		}
-		firstErr = err
+		return nil, err
 	}
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	return nil, errors.New("x11: no available GPU backends")
+	return nil, errors.New("x11: Vulkan is required but not available in this build")
 }
 
 func (w *x11Window) SetAnimating(anim bool) {

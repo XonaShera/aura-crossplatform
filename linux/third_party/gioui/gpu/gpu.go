@@ -160,10 +160,54 @@ type quadsOp struct {
 }
 
 type opKey struct {
+	// pathHash is the geometry hash written by clip.Path.End (or a hash of
+	// generated quad vertices for transformed rectangles). Keeping the key
+	// independent of ops.Key lets the GPU path cache persist across frames.
+	pathHash       uint64
 	outline        bool
 	strokeWidth    float32
 	sx, hx, sy, hy float32
-	ops.Key
+	tx, ty         float32
+}
+
+func hashPathBytes(b []byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, v := range b {
+		h ^= uint64(v)
+		h *= 1099511628211
+	}
+	return h
+}
+
+func isAxisAlignedTransform(t f32.Affine2D) bool {
+	_, hx, _, hy, _, _ := t.Elems()
+	return hx == 0 && hy == 0
+}
+
+func transformRectBounds(r f32.Rectangle, tr f32.Affine2D) f32.Rectangle {
+	corners := [4]f32.Point{
+		tr.Transform(r.Min), tr.Transform(f32.Pt(r.Max.X, r.Min.Y)),
+		tr.Transform(r.Max), tr.Transform(f32.Pt(r.Min.X, r.Max.Y)),
+	}
+	bnd := f32.Rectangle{
+		Min: f32.Pt(math.MaxFloat32, math.MaxFloat32),
+		Max: f32.Pt(-math.MaxFloat32, -math.MaxFloat32),
+	}
+	for _, c := range corners {
+		if c.X < bnd.Min.X {
+			bnd.Min.X = c.X
+		}
+		if c.Y < bnd.Min.Y {
+			bnd.Min.Y = c.Y
+		}
+		if c.X > bnd.Max.X {
+			bnd.Max.X = c.X
+		}
+		if c.Y > bnd.Max.Y {
+			bnd.Max.Y = c.Y
+		}
+	}
+	return bnd
 }
 
 type material struct {
@@ -960,11 +1004,13 @@ func (d *drawOps) save(id int, state f32.Affine2D) {
 }
 
 func (k opKey) SetTransform(t f32.Affine2D) opKey {
-	sx, hx, _, hy, sy, _ := t.Elems()
+	sx, hx, ox, hy, sy, oy := t.Elems()
 	k.sx = sx
 	k.hx = hx
 	k.hy = hy
 	k.sy = sy
+	k.tx = ox
+	k.ty = oy
 	return k
 }
 
@@ -1019,12 +1065,13 @@ loop:
 			quads.key.strokeWidth = decodeStrokeOp(encOp.Data)
 
 		case ops.TypePath:
+			pathHash := binary.LittleEndian.Uint64(encOp.Data[1:])
 			encOp, ok = r.Decode()
 			if !ok {
 				break loop
 			}
 			quads.aux = encOp.Data[ops.TypeAuxLen:]
-			quads.key.Key = encOp.Key
+			quads.key.pathHash = pathHash
 
 		case ops.TypeClip:
 			var op ops.ClipOp
@@ -1051,9 +1098,16 @@ loop:
 					// reused.
 					d.pathCache.put(quads.key, opCacheValue{bounds: bounds})
 				}
+			} else if isAxisAlignedTransform(trans) {
+				// A scaled/translated rectangle is still axis-aligned; clip it with
+				// its transformed pixel bounds instead of building a stencil path.
+				bounds = transformRectBounds(bounds, trans)
+				quads.aux = nil
+				quads.key = opKey{}
+				quads.key = quads.key.SetTransform(trans)
 			} else {
 				quads.aux, bounds, _ = d.boundsForTransformedRect(bounds, trans)
-				quads.key = opKey{Key: encOp.Key}
+				quads.key = opKey{pathHash: hashPathBytes(quads.aux)}
 				quads.key = quads.key.SetTransform(trans)
 			}
 			d.addClipPath(&state, quads.aux, quads.key, bounds, off)
@@ -1096,12 +1150,14 @@ loop:
 				continue
 			}
 
-			if clipData != nil {
+			addedClipPath := false
+			if clipData != nil && !isAxisAlignedTransform(t) {
 				// The paint operation is sheared or rotated, add a clip path representing
 				// this transformed rectangle.
-				k := opKey{Key: encOp.Key}
+				k := opKey{pathHash: hashPathBytes(clipData)}
 				k = k.SetTransform(t)
 				d.addClipPath(&state, clipData, k, bnd, off)
+				addedClipPath = true
 			}
 
 			bounds := cl.Round()
@@ -1132,7 +1188,7 @@ loop:
 			}
 
 			d.imageOps = append(d.imageOps, img)
-			if clipData != nil {
+			if addedClipPath {
 				// we added a clip path that should not remain
 				state.cpath = state.cpath.parent
 			}

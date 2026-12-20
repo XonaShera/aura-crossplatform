@@ -828,8 +828,18 @@ func (w *window) NewContext() (context, error) {
 	sort.Slice(drivers, func(i, j int) bool {
 		return drivers[i].priority < drivers[j].priority
 	})
+	hasVulkan := false
+	for _, b := range drivers {
+		if b.priority == 0 {
+			hasVulkan = true
+			break
+		}
+	}
 	var errs []string
 	for _, b := range drivers {
+		if hasVulkan && b.priority != 0 {
+			continue
+		}
 		ctx, err := b.initializer(w)
 		if err == nil {
 			return ctx, nil

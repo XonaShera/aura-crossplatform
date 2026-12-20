@@ -202,6 +202,10 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 		if w.gpu != nil {
 			err = w.ctx.Present()
 			w.ctx.Unlock()
+			if errors.Is(err, errOutOfDate) {
+				sync = true
+				continue
+			}
 		}
 		return err
 	}

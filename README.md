@@ -36,8 +36,8 @@
 ## Структура
 
 - `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальными патчами;
-- `win-x86/aura.exe` — предыдущая Windows x86 GUI-сборка (0.11.0, без cgo);
-- `win-x64/aura.exe` — готовая Windows x64 GUI-сборка (0.11.1+, без cgo);
+- `win-x86/aura.exe` — предыдущая Windows x86 GUI-сборка (0.11.0);
+- `win-x64/aura.exe` — готовая Windows x64 GUI-сборка (рендеринг Vulkan);
 - `PRIVACY.md` — политика конфиденциальности;
 - `aura_done_list.md` — история переноса, список сделанного и известные ограничения;
 - `linux/README.md` — подробности по архитектуре и функциям.
@@ -59,10 +59,11 @@
 
 - компилятор C: `gcc`/`clang`, `pkg-config`;
 - GStreamer 1.0: `gstreamer-1.0` (dev-пакет с `gst/gst.h`), плагины `base`, `good`, `bad`, `ugly` (MP3/AAC и сетевой поток; опционально `libav`);
-- Gio:
+- Gio (рендеринг через Vulkan):
+  - Vulkan: заголовки `vulkan-headers` (`libvulkan-dev`) для сборки и `libvulkan.so.1` + Vulkan-драйвер GPU;
   - X11: `libx11`, `libxkbcommon`, `libxkbcommon-x11`, `libx11-xcb`, `libxcursor`, `libxfixes`;
   - Wayland: `wayland-client`, `wayland-cursor`, `wayland-egl`;
-  - EGL/GLES2/OpenGL: `egl`, `gles2`/`gl`, драйвер Mesa.
+  - EGL/GLES2/OpenGL: `egl`, `gles2`/`gl` (остаются в зависимостях fork Gio).
 
 Пример установки для Debian/Ubuntu:
 
@@ -71,15 +72,15 @@ sudo apt install build-essential pkg-config libgstreamer1.0-dev \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
   libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-  libxcursor-dev libxfixes-dev libwayland-dev \
+  libxcursor-dev libxfixes-dev libwayland-dev libvulkan-dev \
   libegl1-mesa-dev libgles2-mesa-dev
 ```
 
-Для Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly libx11 libxkbcommon libxkbcommon-x11 libxcb libxcursor libxfixes wayland mesa`.
+Для Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly vulkan-headers libx11 libxkbcommon libxkbcommon-x11 libxcb libxcursor libxfixes wayland mesa`.
 
 Требования во время работы:
 
-- X11 или Wayland-композитор и работающий GPU/EGL (Mesa);
+- X11 или Wayland-композитор и работающий GPU с Vulkan-драйвером (Mesa/RADV, NVIDIA и т. п.);
 - PulseAudio/PipeWire/ALSA для звука (через GStreamer);
 - D-Bus session bus для MPRIS (без него приложение работает без MPRIS);
 - шрифты и иконки встроены в бинарник, системная тема иконок не требуется.
@@ -88,18 +89,20 @@ sudo apt install build-essential pkg-config libgstreamer1.0-dev \
 
 Сборка:
 
-- только **Go 1.27+**;
-- **cgo не используется** (`CGO_ENABLED=0`), MinGW/GCC, GStreamer и внешние SDK не нужны;
-- кросс-компиляция выполняется с Linux или из Windows:
+- **Go 1.27+** и **Zig** (`zig cc`) или MinGW-w64 GCC/G++ для cgo-сборки (Windows-заголовки Vulkan уже лежат в `linux/third_party/gioui/internal/vk/include`, Vulkan SDK не нужен);
+- рендеринг идёт через Vulkan (`vulkan-1.dll`), поэтому cgo обязателен;
+- кросс-компиляция из Linux (Makefile использует `zig cc`):
   ```sh
-  GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o aura.exe ./cmd/aura
+  CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="zig cc -target x86_64-windows-gnu" \
+    go build -ldflags="-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows" -o aura.exe ./cmd/aura
   ```
 - иконка и DPI-манифест встроены в `linux/cmd/aura/rsrc_windows_*.syso`.
 
 Запуск:
 
 - Windows 10/11 (x86-сборка запускается на 32-битной и 64-битной Windows; amd64-сборка — только 64-битная);
-- системные `d3d11.dll`/`dxgi.dll`/`winmm.dll` (входят в Windows) — звук через `waveOut`, рендеринг через Direct3D 11;
+- Vulkan-совместимый GPU-драйвер (`vulkan-1.dll` устанавливается драйвером NVIDIA/AMD/Intel) — рендеринг через Vulkan;
+- системный `winmm.dll` — звук через `waveOut`;
 - сетевой доступ к Subsonic/Navidrome; сервер транскодирует поток в MP3 (`format=mp3`), внешние кодеки не нужны;
 - отдельных runtime-библиотек и установки не требуется — достаточно одного `aura.exe`.
 
@@ -114,10 +117,10 @@ go vet ./...
 go build -o bin/aura ./cmd/aura
 
 # Статический single-file Linux-билд (launcher + встроенный runtime,
-# без внешнего GStreamer; нужен системный GPU/EGL и ALSA-сервер)
+# без внешнего GStreamer; нужен системный GPU/Vulkan-драйвер и ALSA-сервер)
 make static            # -> bin/aura (статический ELF)
 
-# Windows (чистый Go, без cgo)
+# Windows (Vulkan; cgo + Zig)
 make windows-386       # -> ../win-x86/aura.exe
 make windows-amd64     # -> ../win-x64/aura.exe
 ```

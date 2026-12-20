@@ -1,20 +1,37 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build linux || freebsd
+//go:build linux || freebsd || windows
 
 package vk
 
 /*
 #cgo linux freebsd LDFLAGS: -ldl
 #cgo freebsd CFLAGS: -I/usr/local/include
+#cgo windows CFLAGS: -I${SRCDIR}/include
 #cgo CFLAGS: -Werror -Werror=return-type
 
 #define VK_NO_PROTOTYPES 1
 #define VK_DEFINE_NON_DISPATCHABLE_HANDLE(object) typedef uint64_t object;
 #include <vulkan/vulkan.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static void *dlopen(const char *filename, int flags) {
+	return (void *)LoadLibraryA(filename);
+}
+static void *dlsym(void *handle, const char *symbol) {
+	return (void *)GetProcAddress((HMODULE)handle, symbol);
+}
+static char *dlerror(void) {
+	return (char *)"LoadLibrary failed";
+}
+#define RTLD_NOW 2
+#define RTLD_LOCAL 0
+#else
 #define __USE_GNU
 #include <dlfcn.h>
-#include <stdlib.h>
+#endif
 
 static VkResult vkCreateInstance(PFN_vkCreateInstance f, VkInstanceCreateInfo pCreateInfo, const VkAllocationCallbacks *pAllocator, VkInstance *pInstance) {
 	return f(&pCreateInfo, pAllocator, pInstance);
@@ -711,9 +728,11 @@ var (
 func vkInit() error {
 	once.Do(func() {
 		var libName string
-		switch {
-		case runtime.GOOS == "android":
+		switch runtime.GOOS {
+		case "android":
 			libName = "libvulkan.so"
+		case "windows":
+			libName = "vulkan-1.dll"
 		default:
 			libName = "libvulkan.so.1"
 		}
@@ -1532,10 +1551,19 @@ func DestroyBuffer(d Device, buf Buffer) {
 }
 
 func CreateShaderModule(d Device, spirv string) (ShaderModule, error) {
+	var pCode *C.uint32_t
+	if len(spirv) > 0 {
+		// Copy the SPIR-V bytes into aligned C memory. Go string constants are
+		// only byte-aligned, and passing a pointer into Go memory inside a C
+		// struct is fragile across platforms/toolchains (notably PE/Windows).
+		buf := C.CBytes([]byte(spirv))
+		defer C.free(buf)
+		pCode = (*C.uint32_t)(buf)
+	}
 	inf := C.VkShaderModuleCreateInfo{
 		sType:    C.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
 		codeSize: C.size_t(len(spirv)),
-		pCode:    (*C.uint32_t)(unsafe.Pointer(unsafe.StringData(spirv))),
+		pCode:    pCode,
 	}
 
 	var mod C.VkShaderModule

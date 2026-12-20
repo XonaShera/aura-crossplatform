@@ -318,7 +318,7 @@ const (
 )
 
 func (w *window) NewContext() (context, error) {
-	funcs := []func(w *window) (context, error){newAndroidGLESContext, newAndroidVulkanContext}
+	funcs := []func(w *window) (context, error){newAndroidVulkanContext, newAndroidGLESContext}
 	var firstErr error
 	for _, f := range funcs {
 		if f == nil {

@@ -36,8 +36,8 @@ More details: [Privacy Policy](privacy_eng.md) ([Русский](PRIVACY.md)).
 ## Structure
 
 - `linux/` — Go module `github.com/noanGit/aura-crossplatform/linux`: source code, assets, embedded fonts (Vavin Condensed + Source Han Sans JP for CJK/kanji), icons, and `third_party/gioui` with local patches;
-- `win-x86/aura.exe` — previous Windows x86 GUI build (0.11.0, no cgo);
-- `win-x64/aura.exe` — ready-to-run Windows x64 GUI build (0.11.1+, no cgo);
+- `win-x86/aura.exe` — previous Windows x86 GUI build (0.11.0);
+- `win-x64/aura.exe` — ready-to-run Windows x64 GUI build (Vulkan renderer);
 - `PRIVACY.md` — privacy policy;
 - `aura_done_list.md` — porting history, completed work, and known limitations;
 - `linux/README.md` — architecture and feature details.
@@ -59,10 +59,11 @@ Build requirements (requires cgo and system headers; GTK/libadwaita are **not** 
 
 - C compiler: `gcc`/`clang`, `pkg-config`;
 - GStreamer 1.0: `gstreamer-1.0` (dev package with `gst/gst.h`) and the `base`, `good`, `bad`, `ugly` plugins (MP3/AAC and network streams; `libav` optional);
-- Gio:
+- Gio (Vulkan renderer):
+  - Vulkan: `vulkan-headers` (`libvulkan-dev`) for building, plus `libvulkan.so.1` and a GPU Vulkan driver at runtime;
   - X11: `libx11`, `libxkbcommon`, `libxkbcommon-x11`, `libx11-xcb`, `libxcursor`, `libxfixes`;
   - Wayland: `wayland-client`, `wayland-cursor`, `wayland-egl`;
-  - EGL/GLES2/OpenGL: `egl`, `gles2`/`gl`, Mesa drivers.
+  - EGL/GLES2/OpenGL: `egl`, `gles2`/`gl`, Mesa drivers (still dependencies of the Gio fork).
 
 Example installation for Debian/Ubuntu:
 
@@ -71,15 +72,15 @@ sudo apt install build-essential pkg-config libgstreamer1.0-dev \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
   libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-  libxcursor-dev libxfixes-dev libwayland-dev \
+  libxcursor-dev libxfixes-dev libwayland-dev libvulkan-dev \
   libegl1-mesa-dev libgles2-mesa-dev
 ```
 
-For Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly libx11 libxkbcommon libxkbcommon-x11 libxcb libxcursor libxfixes wayland mesa`.
+For Arch Linux: `go base-devel pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly vulkan-headers libx11 libxkbcommon libxkbcommon-x11 libxcb libxcursor libxfixes wayland mesa`.
 
 Runtime requirements:
 
-- An X11 or Wayland compositor and working GPU/EGL (Mesa);
+- An X11 or Wayland compositor and a working GPU with a Vulkan driver (Mesa/RADV, NVIDIA, etc.);
 - PulseAudio/PipeWire/ALSA for audio (via GStreamer);
 - A D-Bus session bus for MPRIS (the app works without MPRIS if unavailable);
 - Fonts and icons are embedded in the binary, so no system icon theme is required.
@@ -88,18 +89,20 @@ Runtime requirements:
 
 Build requirements:
 
-- **Go 1.27+** only;
-- **No cgo** (`CGO_ENABLED=0`), no MinGW/GCC, GStreamer, or external SDKs needed;
-- Cross-compilation can be done from Linux or Windows:
+- **Go 1.27+** and **Zig** (`zig cc`) or MinGW-w64 GCC/G++ for cgo builds (Windows Vulkan headers are vendored in `linux/third_party/gioui/internal/vk/include`; no Vulkan SDK is needed);
+- Rendering uses Vulkan (`vulkan-1.dll`), so cgo is required;
+- Cross-compilation from Linux (the Makefile uses `zig cc`):
   ```sh
-  GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o aura.exe ./cmd/aura
+  CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="zig cc -target x86_64-windows-gnu" \
+    go build -ldflags="-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows" -o aura.exe ./cmd/aura
   ```
 - The icon and DPI manifest are embedded in `linux/cmd/aura/rsrc_windows_*.syso`.
 
 Runtime requirements:
 
 - Windows 10/11 (the x86 build runs on 32-bit and 64-bit Windows; the amd64 build is 64-bit only);
-- System `d3d11.dll`/`dxgi.dll`/`winmm.dll` (included with Windows) — audio via `waveOut`, rendering via Direct3D 11;
+- A Vulkan-capable GPU driver (`vulkan-1.dll` is installed by NVIDIA/AMD/Intel drivers) — rendering via Vulkan;
+- System `winmm.dll` — audio via `waveOut`;
 - Network access to Subsonic/Navidrome; the server transcodes streams to MP3 (`format=mp3`), so no external codecs are needed;
 - No separate runtime libraries or installation are required — a single `aura.exe` is enough.
 
@@ -114,10 +117,10 @@ go vet ./...
 go build -o bin/aura ./cmd/aura
 
 # Static single-file Linux build (launcher + embedded runtime,
-# no external GStreamer; needs a GPU/EGL driver and an ALSA server)
+# no external GStreamer; needs a GPU/Vulkan driver and an ALSA server)
 make static            # -> bin/aura (statically linked ELF)
 
-# Windows (pure Go, no cgo)
+# Windows (Vulkan; cgo + Zig)
 make windows-386       # -> ../win-x86/aura.exe
 make windows-amd64     # -> ../win-x64/aura.exe
 ```
