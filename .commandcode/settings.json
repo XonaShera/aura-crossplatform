@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Shell(python3 - <<'PY' from pathlib import Path p = Path('internal/subsonic/client.go') s = p.read_text() old = ''' throttleMu sync.Mutex nextAllowed time.Time minInterval time.Duration }''' new = ''' throttleMu sync.Mutex nextAllowed time.Time cooldownUntil time.Time minInterval time.Duration sem chan struct{} inflightMu sync.Mutex inflight map[string]*inflightCall } type inflightCall struct { done chan struct{} }''' assert old in s s = s.replace(old, new, 1) old = ''' cacheTTL: 20 * time.Minute, minInterval: 120 * time.Millisecond, }''' new = ''' cacheTTL: 20 * time.Minute, minInterval: 120 * time.Millisecond, sem: make(chan struct{}, 4), inflight: map[string]*inflightCall{}, }''' assert old in s s = s.replace(old, new, 1) old = ''' c.throttleMu.Lock() now := time.Now() start := now if c.nextAllowed.After(start) { start = c.nextAllowed } wait := start.Sub(now)''' new = ''' c.throttleMu.Lock() now := time.Now() start := now if c.nextAllowed.After(start) { start = c.nextAllowed } if c.cooldownUntil.After(start) { start = c.cooldownUntil } wait := start.Sub(now)''' assert old in s s = s.replace(old, new, 1) p.write_text(s) PY gofmt -w internal/subsonic/client.go)"
-    ],
-    "deny": [],
-    "defaultMode": "default"
-  }
-}
