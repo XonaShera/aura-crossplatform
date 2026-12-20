@@ -491,3 +491,82 @@ func TestPlayRecordJSONRoundTrip(t *testing.T) {
 		t.Fatalf("expected empty history for non-array JSON")
 	}
 }
+
+func TestStoreSessionUpdateAndRemove(t *testing.T) {
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	s.now = func() time.Time { return base }
+
+	first := PlayRecord{
+		SongID:        "s1",
+		Title:         "Short",
+		Artist:        "Artist",
+		Duration:      40,
+		PlayedSeconds: 20,
+		PlayedAt:      base,
+	}
+	second := first
+	second.PlayedSeconds = 30
+	second.PlayedAt = base.Add(10 * time.Second)
+	// RecordSession bypasses the consecutive-play dedup window so intentional
+	// repeat-one sessions still count.
+	if err := s.RecordSession(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordSession(second); err != nil {
+		t.Fatal(err)
+	}
+	if s.Count() != 2 {
+		t.Fatalf("expected 2 session records, got %d", s.Count())
+	}
+
+	updated := second
+	updated.PlayedSeconds = 40
+	if err := s.UpdateLast(updated); err != nil {
+		t.Fatal(err)
+	}
+	recs := s.Records()
+	if len(recs) != 2 || recs[1].PlayedSeconds != 40 {
+		t.Fatalf("expected last record updated to 40s, got %#v", recs)
+	}
+	if recs[0].PlayedSeconds != 20 {
+		t.Fatalf("earlier record changed: %#v", recs[0])
+	}
+
+	if err := s.RemoveLast(updated); err != nil {
+		t.Fatal(err)
+	}
+	recs = s.Records()
+	if len(recs) != 1 || recs[0].SongID != "s1" || recs[0].PlayedSeconds != 20 {
+		t.Fatalf("expected only first session left, got %#v", recs)
+	}
+	reloaded, err := OpenStore(s.path[:len(s.path)-len(FileName)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Count() != 1 || reloaded.Records()[0].PlayedSeconds != 20 {
+		t.Fatalf("reload mismatch: %#v", reloaded.Records())
+	}
+}
+
+func TestStoreNormalizesPlayedSeconds(t *testing.T) {
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return base }
+	if err := s.Record(PlayRecord{SongID: "s1", Duration: 100, PlayedSeconds: -5, PlayedAt: base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Record(PlayRecord{SongID: "s2", Duration: 100, PlayedSeconds: 500, PlayedAt: base.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	recs := s.Records()
+	if len(recs) != 2 || recs[0].PlayedSeconds != 0 || recs[1].PlayedSeconds != 100 {
+		t.Fatalf("unexpected normalized played seconds: %#v", recs)
+	}
+}

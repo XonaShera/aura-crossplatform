@@ -177,14 +177,21 @@ type Config struct {
 	LyricsServerEnabled    bool              `json:"lyrics_server_enabled,omitempty"`
 	LyricsServerAddress    string            `json:"lyrics_server_address,omitempty"`
 	LyricsServerUser       string            `json:"lyrics_server_user,omitempty"`
-	DiscordEnabled         bool              `json:"discord_enabled"`
-	DiscordClientID        string            `json:"discord_client_id,omitempty"`
-	EQPreset               string            `json:"eq_preset,omitempty"`
-	EQCustomBands          []float64         `json:"eq_custom_bands,omitempty"`
-	WindowWidth            int               `json:"window_width,omitempty"`
-	WindowHeight           int               `json:"window_height,omitempty"`
-	WindowMode             string            `json:"window_mode,omitempty"`
+	// DiscordEnabled is kept for backwards compatibility and doubles as the
+	// persisted Incognito Mode toggle: false means Incognito Mode is active.
+	DiscordEnabled  bool      `json:"discord_enabled"`
+	DiscordClientID string    `json:"discord_client_id,omitempty"`
+	EQPreset        string    `json:"eq_preset,omitempty"`
+	EQCustomBands   []float64 `json:"eq_custom_bands,omitempty"`
+	WindowWidth     int       `json:"window_width,omitempty"`
+	WindowHeight    int       `json:"window_height,omitempty"`
+	WindowMode      string    `json:"window_mode,omitempty"`
 }
+
+// IncognitoEnabled reports whether Incognito Mode is active. The legacy
+// DiscordEnabled field is the single persisted toggle so existing configs and
+// UI continue to work: false means Incognito Mode is on.
+func (c Config) IncognitoEnabled() bool { return !c.DiscordEnabled }
 
 func Default() Config {
 	return Config{

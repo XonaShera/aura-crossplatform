@@ -31,16 +31,19 @@ const (
 
 // PlayRecord is one listening event. PlayedAt is serialized as RFC 3339.
 type PlayRecord struct {
-	SongID   string    `json:"song_id"`
-	Title    string    `json:"title"`
-	Artist   string    `json:"artist"`
-	ArtistID string    `json:"artist_id,omitempty"`
-	Album    string    `json:"album,omitempty"`
-	AlbumID  string    `json:"album_id,omitempty"`
-	Genre    string    `json:"genre,omitempty"`
-	CoverArt string    `json:"cover_art,omitempty"`
-	Duration int       `json:"duration"` // seconds
-	PlayedAt time.Time `json:"played_at"`
+	SongID   string `json:"song_id"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	ArtistID string `json:"artist_id,omitempty"`
+	Album    string `json:"album,omitempty"`
+	AlbumID  string `json:"album_id,omitempty"`
+	Genre    string `json:"genre,omitempty"`
+	CoverArt string `json:"cover_art,omitempty"`
+	Duration int    `json:"duration"` // track length in seconds
+	// PlayedSeconds is the time actually listened during this session. Older
+	// records omit it; their stats fall back to Duration.
+	PlayedSeconds int       `json:"played_seconds,omitempty"`
+	PlayedAt      time.Time `json:"played_at"`
 }
 
 // Store is a thread-safe, file-backed play history. The file is rewritten
@@ -99,13 +102,24 @@ func (s *Store) Path() string { return s.path }
 // Consecutive plays of the same song within DedupWindow are ignored. Records
 // older than RetentionDays and beyond MaxRecords are pruned.
 func (s *Store) Record(rec PlayRecord) error {
+	return s.record(rec, true)
+}
+
+// RecordSession appends one already-qualified listening session. Unlike
+// Record it does not apply the consecutive-play dedup window, so intentional
+// repeat-one sessions and short tracks still count as distinct plays.
+func (s *Store) RecordSession(rec PlayRecord) error {
+	return s.record(rec, false)
+}
+
+func (s *Store) record(rec PlayRecord, dedup bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := s.now()
 	rec = normalizeRecord(rec, now)
 
-	if s.isDuplicateLocked(rec) {
+	if dedup && s.isDuplicateLocked(rec) {
 		return nil
 	}
 
@@ -123,6 +137,51 @@ func (s *Store) Record(rec PlayRecord) error {
 
 // Add is an alias for Record.
 func (s *Store) Add(rec PlayRecord) error { return s.Record(rec) }
+
+// UpdateLast replaces the most recent record when it still identifies the
+// same play (same song and PlayedAt). It is used to finalize the listened
+// time of a session after the play was first qualified.
+func (s *Store) UpdateLast(rec PlayRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+	rec = normalizeRecord(rec, now)
+	idx := len(s.records) - 1
+	if idx < 0 || !sameSong(s.records[idx], rec) || !s.records[idx].PlayedAt.Equal(rec.PlayedAt) {
+		return nil
+	}
+	updated := make([]PlayRecord, len(s.records))
+	copy(updated, s.records)
+	updated[idx] = rec
+	updated = pruneRecords(updated, now, s.retentionDays, s.maxRecords)
+	if err := writeAtomic(s.path, updated); err != nil {
+		return err
+	}
+	s.records = updated
+	return nil
+}
+
+// RemoveLast removes the most recent record when it matches song and
+// PlayedAt. It lets a session that started before Incognito Mode was enabled
+// be discarded without disturbing earlier history.
+func (s *Store) RemoveLast(rec PlayRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec = normalizeRecord(rec, s.now())
+	idx := len(s.records) - 1
+	if idx < 0 || !sameSong(s.records[idx], rec) || !s.records[idx].PlayedAt.Equal(rec.PlayedAt) {
+		return nil
+	}
+	updated := make([]PlayRecord, 0, len(s.records)-1)
+	updated = append(updated, s.records[:idx]...)
+	if err := writeAtomic(s.path, updated); err != nil {
+		return err
+	}
+	s.records = updated
+	return nil
+}
 
 // Records returns a copy of the stored plays, oldest first.
 func (s *Store) Records() []PlayRecord {
@@ -197,6 +256,12 @@ func normalizeRecord(rec PlayRecord, now time.Time) PlayRecord {
 	rec.Genre = strings.TrimSpace(rec.Genre)
 	if rec.Duration < 0 {
 		rec.Duration = 0
+	}
+	if rec.PlayedSeconds < 0 {
+		rec.PlayedSeconds = 0
+	}
+	if rec.Duration > 0 && rec.PlayedSeconds > rec.Duration {
+		rec.PlayedSeconds = rec.Duration
 	}
 	if rec.PlayedAt.IsZero() {
 		rec.PlayedAt = now

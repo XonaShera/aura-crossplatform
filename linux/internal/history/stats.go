@@ -88,6 +88,19 @@ type aggregate struct {
 	seconds  int
 }
 
+// recordSeconds returns the time this play contributed to listening stats.
+// New records store the actually listened seconds; legacy records without
+// PlayedSeconds keep using the full track Duration.
+func recordSeconds(rec PlayRecord) int {
+	if rec.PlayedSeconds > 0 {
+		return rec.PlayedSeconds
+	}
+	if rec.Duration > 0 {
+		return rec.Duration
+	}
+	return 0
+}
+
 func addAggregate(m map[string]*aggregate, key string, rec PlayRecord, id, name, artist, artistID string) {
 	a := m[key]
 	if a == nil {
@@ -103,9 +116,7 @@ func addAggregate(m map[string]*aggregate, key string, rec PlayRecord, id, name,
 		a.coverArt = rec.CoverArt
 	}
 	a.plays++
-	if rec.Duration > 0 {
-		a.seconds += rec.Duration
-	}
+	a.seconds += recordSeconds(rec)
 }
 
 // ComputeStats aggregates records for the month or year containing ref,
@@ -163,9 +174,7 @@ func ComputeStatsWithLimit(records []PlayRecord, kind string, ref time.Time, lim
 		}
 
 		stats.TotalPlays++
-		if rec.Duration > 0 {
-			stats.TotalDurationSeconds += rec.Duration
-		}
+		stats.TotalDurationSeconds += recordSeconds(rec)
 
 		artistName := strings.TrimSpace(rec.Artist)
 		if artistName == "" {

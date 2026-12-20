@@ -88,6 +88,33 @@ func TestDefaultsForNewFields(t *testing.T) {
 	}
 }
 
+func TestIncognitoCompatibilityWithLegacyDiscordFlag(t *testing.T) {
+	cfg := Default()
+	if cfg.IncognitoEnabled() {
+		t.Fatal("Incognito Mode should be off by default")
+	}
+	cfg.DiscordEnabled = false
+	if !cfg.IncognitoEnabled() {
+		t.Fatal("legacy discord_enabled=false should enable Incognito Mode")
+	}
+
+	dir := t.TempDir()
+	paths := testPaths(dir)
+	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.ConfigFile, []byte(`{"discord_enabled":false,"servers":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.Snapshot().IncognitoEnabled() {
+		t.Fatal("old config with discord_enabled=false must keep Incognito Mode on")
+	}
+}
+
 func TestOldJSONWithoutNewFieldsKeepsDefaults(t *testing.T) {
 	dir := t.TempDir()
 	paths := testPaths(dir)

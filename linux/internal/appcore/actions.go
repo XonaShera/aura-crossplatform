@@ -230,6 +230,7 @@ func (a *App) pauseWithFadeLocked() {
 	if !a.isPlaying {
 		return
 	}
+	a.flushListenProgressLocked(a.nowTime())
 	if a.crossfadeActive {
 		a.cancelCrossfadeLocked()
 	}
@@ -251,6 +252,7 @@ func (a *App) resumeWithFadeLocked() {
 	if a.isPlaying {
 		return
 	}
+	a.resumeListenSessionLocked(a.nowTime())
 	if a.crossfadeActive {
 		a.cancelCrossfadeLocked()
 	}
@@ -363,14 +365,12 @@ func (a *App) crossfadeToNextLocked() bool {
 	current := advanced
 	a.currentSong = &current
 	a.pitchSemitones = 0
-	a.scrobbleSubmitted = false
-	a.nowPlayingSubmitted = false
 	a.durationMS = int64(current.Duration) * 1000
 	a.isPlaying = true
 	a.trackLoaded = true
+	a.resetTrackTrackingLocked()
 	a.refreshQueueLocked()
 	a.setNoteLocked(a.serverLabelLocked())
-	a.recordPlayLocked(current)
 	if a.lyricsActive {
 		a.loadLyricsForCurrentLocked()
 	}
@@ -429,6 +429,7 @@ func (a *App) playCurrentLocked() {
 	if !ok {
 		return
 	}
+	a.finalizeListenSessionLocked(false, a.nowTime())
 	if a.client == nil {
 		a.setNoteLocked("Playback error: not connected to a server")
 		return
@@ -458,8 +459,6 @@ func (a *App) playCurrentLocked() {
 	}
 	current := song
 	a.currentSong = &current
-	a.scrobbleSubmitted = false
-	a.nowPlayingSubmitted = false
 	if fadeIn > 0 {
 		a.startFadeLocked(a.userVolume, fadeIn, nil)
 	} else {
@@ -470,9 +469,9 @@ func (a *App) playCurrentLocked() {
 	a.positionMS = 0
 	a.durationMS = int64(current.Duration) * 1000
 	a.fraction = 0
+	a.resetTrackTrackingLocked()
 	a.refreshQueueLocked()
 	a.setNoteLocked(a.serverLabelLocked())
-	a.recordPlayLocked(current)
 	if a.lyricsActive {
 		a.loadLyricsForCurrentLocked()
 	}
@@ -588,12 +587,14 @@ func (a *App) seekSecondsLocked(seconds float64) {
 	if seconds < 0 {
 		seconds = 0
 	}
+	now := a.nowTime()
+	a.flushListenProgressLocked(now)
 	if a.currentSong == nil || a.client == nil {
 		return
 	}
 	targetMS := int64(seconds * 1000)
 	a.seekTargetMS = targetMS
-	a.seekStarted = time.Now()
+	a.seekStarted = now
 	a.seekGraceUntil = a.seekStarted.Add(2500 * time.Millisecond)
 	a.positionMS = targetMS
 	if _, local := a.localFileForSongLocked(a.currentSong.ID); local {
@@ -675,22 +676,12 @@ func (a *App) tickLocked() {
 		return
 	}
 	defer a.syncDiscordLocked()
+	now := a.nowTime()
+	a.syncListenSessionLocked(now)
 	ev := a.player.Poll()
 	switch ev.Type {
 	case audio.EventEOS:
-		if a.crossfadeActive {
-			a.cancelCrossfadeLocked()
-		}
-		if _, ok := a.queue.AutoNext(); ok {
-			a.playCurrentLocked()
-			return
-		}
-		a.isPlaying = false
-		a.player.Stop()
-		a.positionMS = 0
-		a.fraction = 0
-		a.lyricsActiveIdx = 0
-		a.syncMPRISLocked()
+		a.handleEOSLocked(now)
 		return
 	case audio.EventError:
 		msg := ev.Message
@@ -698,6 +689,7 @@ func (a *App) tickLocked() {
 			msg = "unknown error"
 		}
 		a.setNoteLocked("Playback error: " + msg)
+		a.finalizeListenSessionLocked(false, now)
 		a.isPlaying = false
 		a.player.Stop()
 		a.syncMPRISLocked()
@@ -712,7 +704,6 @@ func (a *App) tickLocked() {
 	if dur <= 0 {
 		dur = a.player.DurationMS()
 	}
-	now := time.Now()
 	if now.Before(a.seekGraceUntil) {
 		elapsedMS := float64(now.Sub(a.seekStarted)/time.Millisecond) * PitchRate(a.pitchSemitones)
 		expected := a.seekTargetMS + int64(math.Round(elapsedMS))
@@ -747,12 +738,29 @@ func (a *App) tickLocked() {
 	a.syncMPRISLocked()
 }
 
+func (a *App) handleEOSLocked(now time.Time) {
+	if a.crossfadeActive {
+		a.cancelCrossfadeLocked()
+	}
+	a.finalizeListenSessionLocked(true, now)
+	if _, ok := a.queue.AutoNext(); ok {
+		a.playCurrentLocked()
+		return
+	}
+	a.isPlaying = false
+	a.player.Stop()
+	a.positionMS = 0
+	a.fraction = 0
+	a.lyricsActiveIdx = 0
+	a.syncMPRISLocked()
+}
+
 func (a *App) maybeScrobbleLocked(pos, dur int64) {
 	if a.currentSong == nil || a.client == nil || dur <= 0 {
 		return
 	}
 	cfg := a.Cfg.Snapshot()
-	if !cfg.ScrobbleEnabled || cfg.OfflineMode {
+	if !cfg.ScrobbleEnabled || cfg.OfflineMode || cfg.IncognitoEnabled() {
 		return
 	}
 	songID := a.currentSong.ID
@@ -763,10 +771,14 @@ func (a *App) maybeScrobbleLocked(pos, dur int64) {
 	// First moment of playback: tell the server what is playing now. With
 	// submission=false the server only forwards "now playing" to Last.fm /
 	// ListenBrainz; submission=true (at the scrobble threshold below) counts a
-	// listen.
+	// listen. Incognito Mode skips both so the server's recent/frequent lists
+	// and external integrations stay untouched.
 	if !a.nowPlayingSubmitted && a.isPlaying {
 		a.nowPlayingSubmitted = true
 		go func() {
+			if a.incognitoEnabled() {
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			if err := client.Scrobble(ctx, songID, false); err != nil {
@@ -792,6 +804,9 @@ func (a *App) maybeScrobbleLocked(pos, dur int64) {
 	}
 	a.scrobbleSubmitted = true
 	go func() {
+		if a.incognitoEnabled() {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := client.Scrobble(ctx, songID, true); err != nil {

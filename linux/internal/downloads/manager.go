@@ -638,7 +638,9 @@ func (m *Manager) Retry(id string) error {
 }
 
 // Remove deletes a job from the queue. If deleteFile is true the completed
-// file is removed as well. In-flight transfers are cancelled first.
+// file is removed as well; if that removal fails the job is kept so the UI
+// does not claim the file is gone while it is still on disk. In-flight
+// transfers are cancelled first.
 func (m *Manager) Remove(id string, deleteFile bool) error {
 	m.mu.Lock()
 	e, ok := m.jobs[id]
@@ -652,21 +654,28 @@ func (m *Manager) Remove(id string, deleteFile bool) error {
 		a.reason = "removed"
 		a.cancel()
 	}
-	delete(m.jobs, id)
-	m.order = removeOrderID(m.order, id)
-	err := m.saveLocked()
 	m.mu.Unlock()
 
 	if a != nil {
 		<-a.done
 	}
 	if filePath != "" {
-		_ = os.Remove(filePath + ".part")
 		if deleteFile {
-			_ = os.Remove(filePath)
+			if err := os.Remove(filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("downloads: delete file: %w", err)
+			}
 		}
+		_ = os.Remove(filePath + ".part")
 	}
-	return err
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.jobs[id]; !ok {
+		return nil
+	}
+	delete(m.jobs, id)
+	m.order = removeOrderID(m.order, id)
+	return m.saveLocked()
 }
 
 func removeOrderID(order []string, id string) []string {

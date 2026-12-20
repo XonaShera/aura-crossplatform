@@ -23,8 +23,11 @@ func (a *App) startDiscord() {
 	a.discord = c
 }
 
-// SetDiscordEnabled turns Discord Rich Presence on/off (used by the Incognito
-// Mode toggle in the server picker). The preference is persisted in config.
+// SetDiscordEnabled turns Discord Rich Presence on/off and is also the
+// persisted Incognito Mode toggle used by the server picker. Disabling it
+// enables Incognito Mode: Discord RPC stops, the current track is excluded
+// from scrobbling/history, and future plays skip all listening tracking and
+// external scrobbling integrations. The preference is stored in config.
 func (a *App) SetDiscordEnabled(enabled bool) {
 	_ = a.Cfg.Update(func(cfg *config.Config) { cfg.DiscordEnabled = enabled })
 	var old *discordrpc.Client
@@ -38,6 +41,7 @@ func (a *App) SetDiscordEnabled(enabled bool) {
 		a.discordDurationMS = 0
 		a.discordLastPosMS = 0
 		a.discordLastSent = time.Time{}
+		a.suppressCurrentTrackTrackingLocked()
 	} else {
 		if a.discord == nil {
 			a.startDiscord()

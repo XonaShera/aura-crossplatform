@@ -244,7 +244,7 @@ var ru = map[string]string{
 	"Active downloads":             "Активные загрузки",
 	"Failed":                       "С ошибкой",
 	"Downloaded":                   "Скачано",
-	"Remove Download":              "Убрать загрузку",
+	"Remove Download":              "Удалить загрузку",
 	"Waiting":                      "В очереди",
 	"Downloading":                  "Скачивается",
 	"Paused":                       "На паузе",

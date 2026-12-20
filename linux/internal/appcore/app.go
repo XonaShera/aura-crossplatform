@@ -24,7 +24,7 @@ const (
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
 	FavoritesPageSize = 100
-	AppVersion        = "0.3.3"
+	AppVersion        = "0.3.4"
 )
 
 type LogEntry struct {
@@ -251,6 +251,9 @@ type App struct {
 	lastPersistVolume float64
 	mprisArtKey       string
 
+	now    func() time.Time
+	listen *listenSession
+
 	favOverrides    map[string]bool
 	ratingOverrides map[string]int
 
@@ -265,7 +268,7 @@ type App struct {
 	downloads *downloads.Manager
 
 	playHistory     *history.Store
-	historyDirty    bool
+	historyDirty    atomic.Bool
 	wrapped         WrappedState
 	wrappedKind     string
 	wrappedRef      time.Time
@@ -337,6 +340,7 @@ func New(paths config.Paths) (*App, error) {
 		coverInFlight:   map[string]bool{},
 		stopCh:          make(chan struct{}),
 		route:           RouteState{Name: "home"},
+		now:             time.Now,
 	}
 	cfg := a.Cfg.Snapshot()
 	a.userVolume = clamp01(cfg.Volume)
@@ -356,7 +360,7 @@ func New(paths config.Paths) (*App, error) {
 		a.playHistory = store
 	}
 	a.wrappedKind = history.PeriodYear
-	a.wrappedRef = time.Now()
+	a.wrappedRef = a.nowTime()
 	if _, err := a.Restore(); err == nil {
 		a.client = a.Client()
 		a.server = a.Server()
@@ -377,6 +381,7 @@ func (a *App) Close() {
 	if a.prefetchCancel != nil {
 		a.prefetchCancel()
 	}
+	a.finalizeListenSessionLocked(false, a.nowTime())
 	dm := a.downloads
 	discord := a.discord
 	if a.player != nil {
@@ -822,7 +827,7 @@ func (a *App) selectRouteLocked(route string) {
 		a.route = RouteState{Name: "placeholder", Title: "Radar", Subtitle: "New releases from artists you play", Message: "Radar is coming in a later phase."}
 	case "wrapped":
 		a.route = RouteState{Name: "wrapped", Title: "Wrapped"}
-		a.wrappedRef = time.Now()
+		a.wrappedRef = a.nowTime()
 		a.refreshWrappedLocked(true)
 	case "songs":
 		a.route = RouteState{Name: "songs", Title: "Songs"}
@@ -960,6 +965,7 @@ func (a *App) onServerSwitchedLocked(srv subsonic.Server) {
 	a.scan = LibraryScanState{}
 	a.setNoteLocked(ServerDisplayName(srv))
 	a.appendLogLocked("Switched server to " + ServerDisplayName(srv))
+	a.finalizeListenSessionLocked(false, a.nowTime())
 	if a.player != nil {
 		a.player.Stop()
 		a.player.SetVolume(0)
@@ -1013,8 +1019,7 @@ func (a *App) restorePlaybackStateLocked() {
 			a.currentSong = &current
 			a.trackLoaded = false
 			a.isPlaying = false
-			a.scrobbleSubmitted = false
-			a.nowPlayingSubmitted = false
+			a.resetTrackTrackingLocked()
 			a.outputVolume = 0
 			if a.player != nil {
 				a.player.SetVolume(0)

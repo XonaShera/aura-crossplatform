@@ -12,6 +12,7 @@ import (
 
 func (a *App) Logout() {
 	a.mu.Lock()
+	a.finalizeListenSessionLocked(false, a.nowTime())
 	cfg := a.Cfg.Snapshot()
 	ids := make([]string, 0, len(cfg.Servers)+1)
 	seen := map[string]bool{}

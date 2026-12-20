@@ -25,7 +25,7 @@ func normalizeWrappedKind(kind string) string {
 func (a *App) wrappedPeriodKeyLocked() string {
 	ref := a.wrappedRef
 	if ref.IsZero() {
-		ref = time.Now()
+		ref = a.nowTime()
 	}
 	kind := normalizeWrappedKind(a.wrappedKind)
 	if kind == history.PeriodMonth {
@@ -36,11 +36,11 @@ func (a *App) wrappedPeriodKeyLocked() string {
 
 func (a *App) refreshWrappedLocked(force bool) {
 	if a.wrappedRef.IsZero() {
-		a.wrappedRef = time.Now()
+		a.wrappedRef = a.nowTime()
 	}
 	a.wrappedKind = normalizeWrappedKind(a.wrappedKind)
 	key := a.wrappedPeriodKeyLocked()
-	if !force && !a.historyDirty && a.wrappedCacheKey == key && a.wrapped.Stats.Kind != "" {
+	if !force && !a.historyDirty.Load() && a.wrappedCacheKey == key && a.wrapped.Stats.Kind != "" {
 		return
 	}
 	var stats history.Stats
@@ -56,7 +56,7 @@ func (a *App) refreshWrappedLocked(force bool) {
 		Stats: stats,
 	}
 	a.wrappedCacheKey = key
-	a.historyDirty = false
+	a.historyDirty.Store(false)
 }
 
 func (a *App) wrappedSnapshotLocked() WrappedState {
@@ -71,7 +71,7 @@ func (a *App) SetWrappedPeriod(kind string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.wrappedKind = normalizeWrappedKind(kind)
-	a.wrappedRef = time.Now()
+	a.wrappedRef = a.nowTime()
 	a.refreshWrappedLocked(true)
 }
 
@@ -85,7 +85,7 @@ func (a *App) ShiftWrappedPeriod(delta int) {
 	defer a.mu.Unlock()
 	ref := a.wrappedRef
 	if ref.IsZero() {
-		ref = time.Now()
+		ref = a.nowTime()
 	}
 	if normalizeWrappedKind(a.wrappedKind) == history.PeriodMonth {
 		a.wrappedRef = ref.AddDate(0, delta, 0)
@@ -99,7 +99,7 @@ func (a *App) ShiftWrappedPeriod(delta int) {
 func (a *App) ResetWrappedPeriod() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.wrappedRef = time.Now()
+	a.wrappedRef = a.nowTime()
 	a.refreshWrappedLocked(true)
 }
 
@@ -118,23 +118,21 @@ func playRecordFromSong(song subsonic.Song, now time.Time) history.PlayRecord {
 	}
 }
 
-// recordPlayLocked appends a play to the local listening history without
-// blocking the caller on disk I/O.
+// recordPlayLocked appends a completed play to the local listening history.
+// Recording is synchronous so callers and tests observe the result immediately;
+// the history store itself is protected by its own mutex. Normal playback goes
+// through listen sessions (see listening.go) and only records qualified plays.
 func (a *App) recordPlayLocked(song subsonic.Song) {
+	if a.incognitoEnabled() {
+		return
+	}
 	store := a.playHistory
 	if store == nil || song.ID == "" {
 		return
 	}
-	rec := playRecordFromSong(song, time.Now())
-	go func() {
-		if err := store.Record(rec); err != nil {
-			return
-		}
-		a.mu.Lock()
-		a.historyDirty = true
-		if a.route.Name == "wrapped" || (a.route.Name == "home" && a.Cfg.Snapshot().WrappedShowOnHome) {
-			a.refreshWrappedLocked(false)
-		}
-		a.mu.Unlock()
-	}()
+	rec := playRecordFromSong(song, a.nowTime())
+	if err := store.Record(rec); err != nil {
+		return
+	}
+	a.historyDirty.Store(true)
 }

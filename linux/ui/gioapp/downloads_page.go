@@ -191,12 +191,10 @@ func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 			}, th, func() {
 				if u.downloadsConfirmDeleteAll {
 					u.clearDownloadsDeleteConfirm()
-					u.downloadConfirmFileID = ""
 					u.core.DownloadDeleteAll()
 				} else {
 					u.downloadsConfirmDeleteAll = true
 					u.downloadsConfirmDeadline = gtx.Now.Add(downloadsDeleteConfirmWindow)
-					u.downloadConfirmFileID = ""
 				}
 			})
 			return layout.Dimensions{Size: image.Pt(W, H)}
@@ -339,34 +337,28 @@ func (u *UI) downloadJobActions(gtx layout.Context, job downloads.Job, keyID str
 	switch job.Status {
 	case downloads.StatusDownloading, downloads.StatusWaiting:
 		add("pause", buttonSpec{Label: i18n.T("Pause"), Icon: "pause", IconSize: 14, W: gtx.Dp(unit.Dp(90))}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadPause(job.ID)
 		})
 		add("cancel", buttonSpec{Label: i18n.T("Cancel"), W: gtx.Dp(unit.Dp(86)), Flat: true}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadCancel(job.ID)
 		})
 	case downloads.StatusPaused:
 		add("resume", buttonSpec{Label: i18n.T("Resume"), Icon: "play", IconSize: 14, W: gtx.Dp(unit.Dp(98))}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadResume(job.ID)
 		})
 		add("cancel", buttonSpec{Label: i18n.T("Cancel"), W: gtx.Dp(unit.Dp(86)), Flat: true}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadCancel(job.ID)
 		})
 	case downloads.StatusFailed, downloads.StatusCancelled:
 		add("retry", buttonSpec{Label: i18n.T("Retry"), Icon: "repeat", IconSize: 14, W: gtx.Dp(unit.Dp(94))}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadRetry(job.ID)
 		})
 		add("remove", buttonSpec{Label: i18n.T("Remove"), W: gtx.Dp(unit.Dp(92)), Flat: true}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadRemove(job.ID, false)
 		})
@@ -374,27 +366,12 @@ func (u *UI) downloadJobActions(gtx layout.Context, job downloads.Job, keyID str
 		add("play", buttonSpec{Label: i18n.T("Play"), Icon: "play", IconSize: 14, W: gtx.Dp(unit.Dp(82)), Accent: true}, func() {
 			u.playDownloadedJob(job, snap)
 		})
-		add("remove", buttonSpec{Label: i18n.T("Remove"), W: gtx.Dp(unit.Dp(90)), Flat: true}, func() {
-			u.downloadConfirmFileID = ""
+		add("remove", buttonSpec{Label: i18n.T("Remove Download"), W: gtx.Dp(unit.Dp(150)), Flat: true}, func() {
 			u.clearDownloadsDeleteConfirm()
-			u.core.DownloadRemove(job.ID, false)
-		})
-		delLabel := i18n.T("Delete file")
-		if u.downloadConfirmFileID == keyID {
-			delLabel = i18n.T("Delete file?")
-		}
-		add("delete-file", buttonSpec{Label: delLabel, W: gtx.Dp(unit.Dp(122)), Flat: true}, func() {
-			u.clearDownloadsDeleteConfirm()
-			if u.downloadConfirmFileID == keyID {
-				u.downloadConfirmFileID = ""
-				u.core.DownloadRemove(job.ID, true)
-			} else {
-				u.downloadConfirmFileID = keyID
-			}
+			u.core.DownloadRemove(job.ID, true)
 		})
 	default:
 		add("remove", buttonSpec{Label: i18n.T("Remove"), W: gtx.Dp(unit.Dp(92)), Flat: true}, func() {
-			u.downloadConfirmFileID = ""
 			u.clearDownloadsDeleteConfirm()
 			u.core.DownloadRemove(job.ID, false)
 		})

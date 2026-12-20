@@ -1096,3 +1096,64 @@ func TestRemoveClearCompletedAndDeleteAll(t *testing.T) {
 		t.Fatalf("deleted file still exists: %v", err)
 	}
 }
+
+func TestRemoveDownloadDeletesFileAndKeepsStateOnFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "3")
+		_, _ = w.Write([]byte("abc"))
+	}))
+	defer srv.Close()
+	m, err := NewManager(t.TempDir(), Options{HTTPClient: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	if _, err := m.Enqueue(Job{ID: "del", SongID: "del", Title: "Delete Me", Suffix: "mp3"}, srv.URL+"/del", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Enqueue(Job{ID: "locked", SongID: "locked", Title: "Locked File", Suffix: "mp3"}, srv.URL+"/locked", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, m)
+	delPath, ok := m.LocalPath("del")
+	if !ok {
+		t.Fatal("missing downloaded path")
+	}
+	if err := m.Remove("del", true); err != nil {
+		t.Fatalf("Remove(deleteFile=true): %v", err)
+	}
+	if _, err := os.Stat(delPath); !os.IsNotExist(err) {
+		t.Fatalf("deleted download still on disk: %v", err)
+	}
+	if _, ok := m.Get("del"); ok {
+		t.Fatal("deleted download still in queue")
+	}
+	if _, ok := m.LocalPath("del"); ok {
+		t.Fatal("deleted download still reported as local")
+	}
+
+	// Simulate a file that cannot be deleted: replace it with a non-empty
+	// directory. The job must remain tracked so the UI does not pretend the
+	// file is gone.
+	lockedPath, ok := m.LocalPath("locked")
+	if !ok {
+		t.Fatal("missing locked path")
+	}
+	if err := os.Remove(lockedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lockedPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lockedPath, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(lockedPath)
+	if err := m.Remove("locked", true); err == nil {
+		t.Fatal("expected file deletion error")
+	}
+	if _, ok := m.Get("locked"); !ok {
+		t.Fatal("job was removed even though its file could not be deleted")
+	}
+}

@@ -1,6 +1,8 @@
 package history
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -353,5 +355,54 @@ func TestStoreStatsConvenience(t *testing.T) {
 	limited := s.StatsWithLimit(PeriodMonth, ref, 1)
 	if len(limited.TopSongs) != 1 {
 		t.Fatalf("unexpected limited store stats: %#v", limited)
+	}
+}
+
+func TestComputeStatsUsesPlayedSecondsWithLegacyFallback(t *testing.T) {
+	ref := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+	newRec := statRecord("s1", "New", "Aurora", "ar1", "Dawn", "al1", "Rock", "", 300, at)
+	newRec.PlayedSeconds = 70
+	legacy := statRecord("s2", "Legacy", "Volt", "ar2", "Storm", "al2", "Pop", "", 180, at.Add(time.Minute))
+	records := []PlayRecord{newRec, legacy}
+
+	stats := ComputeStats(records, PeriodMonth, ref)
+	if stats.TotalPlays != 2 || stats.TotalDurationSeconds != 250 || stats.TotalMinutes != 4 {
+		t.Fatalf("unexpected totals: plays=%d sec=%d min=%d",
+			stats.TotalPlays, stats.TotalDurationSeconds, stats.TotalMinutes)
+	}
+	if len(stats.TopSongs) != 2 {
+		t.Fatalf("expected 2 top songs, got %#v", stats.TopSongs)
+	}
+	if stats.TopSongs[0].ID != "s2" || stats.TopSongs[0].Seconds != 180 {
+		t.Fatalf("legacy record should keep using Duration: %#v", stats.TopSongs[0])
+	}
+	if stats.TopSongs[1].ID != "s1" || stats.TopSongs[1].Plays != 1 || stats.TopSongs[1].Seconds != 70 {
+		t.Fatalf("new record should use PlayedSeconds: %#v", stats.TopSongs[1])
+	}
+	if stats.TopArtists[0].ID != "ar2" || stats.TopArtists[0].Seconds != 180 ||
+		stats.TopArtists[1].ID != "ar1" || stats.TopArtists[1].Seconds != 70 {
+		t.Fatalf("artist seconds should reflect listened time: %#v", stats.TopArtists)
+	}
+}
+
+func TestLegacyHistoryJSONWithoutPlayedSecondsStillCountsDuration(t *testing.T) {
+	dir := t.TempDir()
+	playedAt := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+	raw := []byte(`[{"song_id":"old","title":"Old","artist":"Artist","duration":240,"played_at":"2026-06-05T00:00:00Z"}]`)
+	if err := os.WriteFile(filepath.Join(dir, FileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	recs := s.Records()
+	if len(recs) != 1 || recs[0].PlayedSeconds != 0 || !recs[0].PlayedAt.Equal(playedAt) {
+		t.Fatalf("unexpected legacy record: %#v", recs)
+	}
+	stats := s.Stats(PeriodYear, playedAt)
+	if stats.TotalPlays != 1 || stats.TotalDurationSeconds != 240 || stats.TotalMinutes != 4 {
+		t.Fatalf("legacy stats mismatch: %+v", stats)
 	}
 }
