@@ -24,7 +24,7 @@ const (
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
 	FavoritesPageSize = 100
-	AppVersion        = "0.11.0"
+	AppVersion        = "0.11.1"
 )
 
 type LogEntry struct {

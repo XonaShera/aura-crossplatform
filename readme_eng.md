@@ -36,7 +36,8 @@ More details: [Privacy Policy](privacy_eng.md) ([Русский](PRIVACY.md)).
 ## Structure
 
 - `linux/` — Go module `github.com/noanGit/aura-crossplatform/linux`: source code, assets, embedded fonts (Vavin Condensed + Source Han Sans JP for CJK/kanji), icons, and `third_party/gioui` with local patches;
-- `win-x86/aura.exe` — ready-to-run Windows x86 GUI build (no cgo);
+- `win-x86/aura.exe` — previous Windows x86 GUI build (0.11.0, no cgo);
+- `win-x64/aura.exe` — ready-to-run Windows x64 GUI build (0.11.1+, no cgo);
 - `PRIVACY.md` — privacy policy;
 - `aura_done_list.md` — porting history, completed work, and known limitations;
 - `linux/README.md` — architecture and feature details.

@@ -36,7 +36,8 @@
 ## Структура
 
 - `linux/` — Go-модуль `github.com/noanGit/aura-crossplatform/linux`: исходники, ассеты, встроенные шрифты (Vavin Condensed + Source Han Sans JP для CJK/кандзи), иконки, `third_party/gioui` с локальными патчами;
-- `win-x86/aura.exe` — готовая Windows x86 GUI-сборка (без cgo);
+- `win-x86/aura.exe` — предыдущая Windows x86 GUI-сборка (0.11.0, без cgo);
+- `win-x64/aura.exe` — готовая Windows x64 GUI-сборка (0.11.1+, без cgo);
 - `PRIVACY.md` — политика конфиденциальности;
 - `aura_done_list.md` — история переноса, список сделанного и известные ограничения;
 - `linux/README.md` — подробности по архитектуре и функциям.

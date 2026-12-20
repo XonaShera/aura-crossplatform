@@ -3,6 +3,7 @@ package gioapp
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
 	"gioui.org/layout"
-	"gioui.org/text"
 	"gioui.org/unit"
 )
 
@@ -254,6 +254,26 @@ func (u *UI) radarListActionsWidget(snap appcore.Snapshot, th uiTheme) layout.Wi
 	)
 }
 
+// drawRadarTrailCheck draws the in-library checkmark centered in a row's
+// trailing action slot, matching the alignment of the play icon. Using a
+// vector glyph avoids the baseline/advance offsets of the "✓" text rune,
+// which sat lower and further right than the surrounding rows' icons.
+func drawRadarTrailCheck(g layout.Context, trail image.Rectangle, c color.NRGBA) {
+	size := gtxDp(g, 22)
+	if size > trail.Dx() {
+		size = trail.Dx()
+	}
+	if size > trail.Dy() {
+		size = trail.Dy()
+	}
+	if size <= 0 {
+		return
+	}
+	x := trail.Min.X + (trail.Dx()-size)/2
+	y := trail.Min.Y + (trail.Dy()-size)/2
+	drawSettingsCheck(g, image.Rect(x, y, x+size, y+size), c)
+}
+
 func (u *UI) radarReleaseListWidget(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	releases := snap.Radar.Releases
 	return func(gtx layout.Context) layout.Dimensions {
@@ -311,7 +331,7 @@ func (u *UI) radarReleaseListWidget(snap appcore.Snapshot, th uiTheme) layout.Wi
 						trailX := innerW - trailingW - gtxDp(dg, 4)
 						trailRect := image.Rect(trailX, 0, trailX+trailingW, rowH)
 						if held {
-							u.drawTextRow(dg, trailRect, "✓", textOptions{size: 18, color: th.accent, bold: true, align: text.End})
+							drawRadarTrailCheck(dg, trailRect, th.accent)
 						} else {
 							u.drawIconTintCentered(dg, trailRect, "play", 15, colTextDim)
 						}
@@ -511,7 +531,7 @@ func (u *UI) radarTrackListWidget(snap appcore.Snapshot, release appcore.RadarRe
 						trailX := innerW - trailW - gtxDp(dg, 2)
 						trailRect := image.Rect(trailX, 0, trailX+trailW, rowH)
 						if inLibrary {
-							u.drawTextRow(dg, trailRect, "✓", textOptions{size: 17, color: th.accent, bold: true, align: text.End})
+							drawRadarTrailCheck(dg, trailRect, th.accent)
 						} else if ok {
 							u.drawIconTintCentered(dg, trailRect, "play", 13, colTextDim)
 						}

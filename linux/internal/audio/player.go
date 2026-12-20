@@ -11,13 +11,43 @@ package audio
 
 typedef struct {
 	GstElement *playbin;
-	GstElement *audio_filter;
+	GstElement *sink_bin;
 	GstElement *pitch;
 	GstElement *eq;
 	gchar *headers;
 	double rate;
-	gboolean bin_filter;
 } AuraPlayer;
+
+static void aura_drop_element(GstElement *element) {
+	if (!element) {
+		return;
+	}
+	if (g_object_is_floating(element)) {
+		g_object_ref_sink(element);
+	}
+	g_object_unref(element);
+}
+
+// aura_make_audio_sink creates the actual output sink. playbin's internal
+// decodebin3 buffers decoded audio in a 2 s multiqueue *upstream* of
+// playbin's audio-filter; putting the pitch/EQ filter chain inside our own
+// audio-sink bin places the filters after that queue so live changes are
+// audible on the next buffer instead of ~2 seconds later.
+static GstElement *aura_make_audio_sink(int fake_audio) {
+	if (fake_audio) {
+		return gst_element_factory_make("fakesink", "aura-audio-output");
+	}
+	static const char *names[] = {
+		"autoaudiosink", "pipewiresink", "pulsesink", "alsasink", NULL
+	};
+	for (int i = 0; names[i]; i++) {
+		GstElement *sink = gst_element_factory_make(names[i], "aura-audio-output");
+		if (sink) {
+			return sink;
+		}
+	}
+	return NULL;
+}
 
 static void aura_free_headers(gpointer data, GClosure *closure) {
 	(void)closure;
@@ -84,65 +114,79 @@ void *aura_player_new(const char *uri, const char *headers, double volume, int f
 	p->rate = 1.0;
 	g_signal_connect_data(playbin, "source-setup", G_CALLBACK(aura_source_setup),
 		g_strdup(p->headers), aura_free_headers, 0);
+	GstElement *sinkbin = gst_bin_new("aura-audio-sink");
 	GstElement *pitch = gst_element_factory_make("pitch", "aura-pitch");
 	GstElement *eq = gst_element_factory_make("equalizer-10bands", "aura-eq");
-	if (pitch && eq) {
-		GstElement *bin = gst_bin_new("aura-audio-filter");
-		if (bin) {
-			gst_object_ref_sink(bin);
-			gst_bin_add_many(GST_BIN(bin), pitch, eq, NULL);
-			gboolean ok = gst_element_link(pitch, eq);
-			GstPad *sinkpad = ok ? gst_element_get_static_pad(pitch, "sink") : NULL;
-			GstPad *srcpad = ok ? gst_element_get_static_pad(eq, "src") : NULL;
-			GstPad *gsink = sinkpad ? gst_ghost_pad_new("sink", sinkpad) : NULL;
-			GstPad *gsrc = srcpad ? gst_ghost_pad_new("src", srcpad) : NULL;
-			if (sinkpad) {
-				gst_object_unref(sinkpad);
-			}
-			if (srcpad) {
-				gst_object_unref(srcpad);
-			}
-			if (gsink && gsrc) {
-				gst_element_add_pad(bin, gsink);
-				gst_element_add_pad(bin, gsrc);
-				g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
-				g_object_set(G_OBJECT(eq),
-					"band1", 0.0, "band3", 0.0, "band5", 0.0, "band7", 0.0, "band9", 0.0, NULL);
-				g_object_set(G_OBJECT(playbin), "audio-filter", bin, NULL);
-				p->audio_filter = bin;
-				p->pitch = pitch;
-				p->eq = eq;
-				p->bin_filter = TRUE;
-				pitch = NULL;
-				eq = NULL;
-			} else {
-				if (gsink) {
-					gst_object_unref(gsink);
-				}
-				if (gsrc) {
-					gst_object_unref(gsrc);
-				}
-				gst_object_unref(bin);
-				pitch = NULL;
-				eq = NULL;
-			}
+	GstElement *asink = aura_make_audio_sink(fake_audio);
+	gboolean ok = sinkbin != NULL && asink != NULL;
+	if (ok) {
+		if (pitch) {
+			ok = gst_bin_add(GST_BIN(sinkbin), pitch);
+		}
+		if (ok && eq) {
+			ok = gst_bin_add(GST_BIN(sinkbin), eq);
+		}
+		if (ok) {
+			ok = gst_bin_add(GST_BIN(sinkbin), asink);
 		}
 	}
-	if (pitch) {
-		gst_object_ref_sink(pitch);
-		g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
-		g_object_set(G_OBJECT(playbin), "audio-filter", pitch, NULL);
-		p->pitch = pitch;
+	if (ok && pitch && eq) {
+		ok = gst_element_link(pitch, eq);
 	}
-	if (eq) {
-		if (!p->pitch) {
-			gst_object_ref_sink(eq);
+	if (ok) {
+		GstElement *tail = eq ? eq : pitch;
+		if (tail) {
+			ok = gst_element_link(tail, asink);
+		}
+	}
+	if (ok) {
+		GstElement *head = pitch ? pitch : (eq ? eq : asink);
+		GstPad *sinkpad = gst_element_get_static_pad(head, "sink");
+		GstPad *ghost = sinkpad ? gst_ghost_pad_new("sink", sinkpad) : NULL;
+		if (sinkpad) {
+			gst_object_unref(sinkpad);
+		}
+		if (ghost) {
+			ok = gst_element_add_pad(sinkbin, ghost);
+			if (!ok) {
+				gst_object_unref(ghost);
+			}
+		} else {
+			ok = FALSE;
+		}
+	}
+	if (ok) {
+		gst_object_ref_sink(sinkbin);
+		p->sink_bin = sinkbin;
+		p->pitch = pitch;
+		p->eq = eq;
+		if (pitch) {
+			g_object_set(G_OBJECT(pitch), "rate", 1.0, NULL);
+		}
+		if (eq) {
 			g_object_set(G_OBJECT(eq),
 				"band1", 0.0, "band3", 0.0, "band5", 0.0, "band7", 0.0, "band9", 0.0, NULL);
-			g_object_set(G_OBJECT(playbin), "audio-filter", eq, NULL);
-			p->eq = eq;
-		} else {
-			gst_object_unref(eq);
+		}
+		g_object_set(G_OBJECT(playbin), "audio-sink", sinkbin, NULL);
+	} else {
+		if (pitch && GST_OBJECT_PARENT(pitch) == NULL) {
+			aura_drop_element(pitch);
+		}
+		if (eq && GST_OBJECT_PARENT(eq) == NULL) {
+			aura_drop_element(eq);
+		}
+		if (asink && GST_OBJECT_PARENT(asink) == NULL) {
+			aura_drop_element(asink);
+		}
+		if (sinkbin) {
+			gst_object_ref_sink(sinkbin);
+			gst_object_unref(sinkbin);
+		}
+		if (fake_audio) {
+			GstElement *fallback = gst_element_factory_make("fakesink", NULL);
+			if (fallback) {
+				g_object_set(G_OBJECT(playbin), "audio-sink", fallback, NULL);
+			}
 		}
 	}
 	g_object_set(G_OBJECT(playbin), "uri", uri, "volume", volume,
@@ -152,12 +196,6 @@ void *aura_player_new(const char *uri, const char *headers, double volume, int f
 	GstElement *video = gst_element_factory_make("fakesink", NULL);
 	if (video) {
 		g_object_set(G_OBJECT(playbin), "video-sink", video, NULL);
-	}
-	if (fake_audio) {
-		GstElement *asink = gst_element_factory_make("fakesink", NULL);
-		if (asink) {
-			g_object_set(G_OBJECT(playbin), "audio-sink", asink, NULL);
-		}
 	}
 	return p;
 }
@@ -171,15 +209,8 @@ void aura_player_free(void *ptr) {
 		gst_element_set_state(p->playbin, GST_STATE_NULL);
 		gst_object_unref(p->playbin);
 	}
-	if (p->bin_filter && p->audio_filter) {
-		gst_object_unref(p->audio_filter);
-	} else {
-		if (p->pitch) {
-			gst_object_unref(p->pitch);
-		}
-		if (p->eq) {
-			gst_object_unref(p->eq);
-		}
+	if (p->sink_bin) {
+		gst_object_unref(p->sink_bin);
 	}
 	g_free(p->headers);
 	g_free(p);
