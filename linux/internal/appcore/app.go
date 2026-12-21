@@ -16,6 +16,7 @@ import (
 	"github.com/noanGit/aura-crossplatform/linux/internal/history"
 	"github.com/noanGit/aura-crossplatform/linux/internal/playback"
 	"github.com/noanGit/aura-crossplatform/linux/internal/secrets"
+	"github.com/noanGit/aura-crossplatform/linux/internal/songlink"
 	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 )
 
@@ -24,7 +25,7 @@ const (
 	AlbumsPageSize    = 30
 	ArtistsPageSize   = 30
 	FavoritesPageSize = 100
-	AppVersion        = "0.12.0"
+	AppVersion        = "0.12.1"
 )
 
 type LogEntry struct {
@@ -93,6 +94,14 @@ type TrackInfoState struct {
 	Error   string
 }
 
+// ShareState holds the streaming-platform links resolved for the open Share
+// sheet. Links are fetched asynchronously when the sheet opens.
+type ShareState struct {
+	SongID  string
+	Loading bool
+	Links   songlink.SongLinks
+}
+
 type Snapshot struct {
 	Paths config.Paths
 	Cfg   config.Config
@@ -125,7 +134,12 @@ type Snapshot struct {
 	Home                      HomeState
 	Search                    SearchState
 	FavOverrides              map[string]bool
+	AlbumFavOverrides         map[string]bool
+	ArtistFavOverrides        map[string]bool
 	Ratings                   map[string]int
+	Share                     ShareState
+	ClipboardText             string
+	ClipboardSeq              uint64
 	Queue                     []subsonic.Song
 	QueuePos                  int
 	Shuffle                   bool
@@ -265,8 +279,15 @@ type App struct {
 	now    func() time.Time
 	listen *listenSession
 
-	favOverrides    map[string]bool
-	ratingOverrides map[string]int
+	favOverrides       map[string]bool
+	albumFavOverrides  map[string]bool
+	artistFavOverrides map[string]bool
+	ratingOverrides    map[string]int
+	songLinks          *songlink.Service
+	share              ShareState
+	shareSeq           uint64
+	clipboardText      string
+	clipboardSeq       uint64
 
 	coverInFlight map[string]bool
 
@@ -355,20 +376,23 @@ func New(paths config.Paths) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		Controller:        ctrl,
-		player:            audio.New(),
-		queue:             playback.NewQueue(),
-		favOverrides:      map[string]bool{},
-		ratingOverrides:   map[string]int{},
-		coverInFlight:     map[string]bool{},
-		radarHidden:       map[string]bool{},
-		radarTracks:       map[string]radarTrackCache{},
-		radarTrackLoading: map[string]bool{},
-		radarTrackErrors:  map[string]string{},
-		radarCatalog:      newRadarCatalogClient(),
-		stopCh:            make(chan struct{}),
-		route:             RouteState{Name: "home"},
-		now:               time.Now,
+		Controller:         ctrl,
+		player:             audio.New(),
+		queue:              playback.NewQueue(),
+		favOverrides:       map[string]bool{},
+		albumFavOverrides:  map[string]bool{},
+		artistFavOverrides: map[string]bool{},
+		ratingOverrides:    map[string]int{},
+		songLinks:          songlink.NewService(),
+		coverInFlight:      map[string]bool{},
+		radarHidden:        map[string]bool{},
+		radarTracks:        map[string]radarTrackCache{},
+		radarTrackLoading:  map[string]bool{},
+		radarTrackErrors:   map[string]string{},
+		radarCatalog:       newRadarCatalogClient(),
+		stopCh:             make(chan struct{}),
+		route:              RouteState{Name: "home"},
+		now:                time.Now,
 	}
 	cfg := a.Cfg.Snapshot()
 	a.userVolume = clamp01(cfg.Volume)
@@ -486,6 +510,14 @@ func (a *App) Snapshot() Snapshot {
 	for k, v := range a.favOverrides {
 		fav[k] = v
 	}
+	albumFav := make(map[string]bool, len(a.albumFavOverrides))
+	for k, v := range a.albumFavOverrides {
+		albumFav[k] = v
+	}
+	artistFav := make(map[string]bool, len(a.artistFavOverrides))
+	for k, v := range a.artistFavOverrides {
+		artistFav[k] = v
+	}
 	ratings := make(map[string]int, len(a.ratingOverrides))
 	for k, v := range a.ratingOverrides {
 		ratings[k] = v
@@ -555,7 +587,12 @@ func (a *App) Snapshot() Snapshot {
 		Home:                   a.home,
 		Search:                 a.search,
 		FavOverrides:           fav,
+		AlbumFavOverrides:      albumFav,
+		ArtistFavOverrides:     artistFav,
 		Ratings:                ratings,
+		Share:                  a.share,
+		ClipboardText:          a.clipboardText,
+		ClipboardSeq:           a.clipboardSeq,
 		Queue:                  a.queueView,
 		QueuePos:               a.queue.Position(),
 		Shuffle:                a.queue.Shuffle(),

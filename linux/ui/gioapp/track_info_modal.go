@@ -33,6 +33,8 @@ func (u *UI) openTrackInfoModal(song subsonic.Song) {
 		return
 	}
 	u.trackMenuOpen = false
+	u.albumMenuOpen = false
+	u.artistMenuOpen = false
 	u.serverMenuOpen = false
 	u.tunerOpen = false
 	u.closePlaylistModals()

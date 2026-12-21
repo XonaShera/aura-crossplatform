@@ -3,12 +3,15 @@ package gioapp
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 
 	"github.com/noanGit/aura-crossplatform/linux/internal/appcore"
+	"github.com/noanGit/aura-crossplatform/linux/internal/downloads"
 	"github.com/noanGit/aura-crossplatform/linux/internal/subsonic"
 	"github.com/noanGit/aura-crossplatform/linux/ui/i18n"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -292,75 +295,264 @@ func (u *UI) drawServerMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W,
 	})
 }
 
+type menuItemKind uint8
+
+const (
+	menuItemAction menuItemKind = iota
+	menuItemDivider
+	menuItemRating
+	menuItemStatus
+)
+
 type menuItem struct {
-	label  string
-	action func()
-	header bool
-	rating bool
+	kind     menuItemKind
+	icon     string
+	label    string
+	action   func()
+	onRate   func(int)
+	accent   bool
+	disabled bool
+	value    int
 }
 
-func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, H int) {
-	u.drawModalBackdrop(gtx, "trackmenu:backdrop", W, H, func() { u.trackMenuOpen = false })
-	song := u.trackMenuSong
-	th := makeTheme(snap)
-	starred := false
-	if v, ok := snap.FavOverrides[song.ID]; ok {
-		starred = v
-	} else {
-		starred = song.Starred != ""
+// vector menu icons: the embedded icon set covers the media controls, while
+// these small symbols follow the SF Symbols feel of the official Aura menu.
+func fillMenuEllipse(g layout.Context, r image.Rectangle, c color.NRGBA) {
+	if r.Dx() <= 0 || r.Dy() <= 0 {
+		return
 	}
-	var items []menuItem
-	closeAnd := func(fn func()) func() {
-		return func() {
-			u.trackMenuOpen = false
-			if fn != nil {
-				fn()
-			}
+	defer clip.Ellipse(r).Op(g.Ops).Push(g.Ops).Pop()
+	paint.Fill(g.Ops, c)
+}
+
+func strokeMenuEllipse(g layout.Context, r image.Rectangle, width float32, c color.NRGBA) {
+	if r.Dx() <= 0 || r.Dy() <= 0 {
+		return
+	}
+	defer clip.Stroke{Path: clip.Ellipse(r).Path(g.Ops), Width: width}.Op().Push(g.Ops).Pop()
+	paint.Fill(g.Ops, c)
+}
+
+func strokeMenuPath(g layout.Context, width float32, c color.NRGBA, build func(p *clip.Path)) {
+	var p clip.Path
+	p.Begin(g.Ops)
+	build(&p)
+	defer clip.Stroke{Path: p.End(), Width: width}.Op().Push(g.Ops).Pop()
+	paint.Fill(g.Ops, c)
+}
+
+func drawTrackMenuVectorIcon(g layout.Context, r image.Rectangle, name string, tint color.NRGBA, th uiTheme) {
+	w := float32(maxInt(1, g.Dp(unit.Dp(1.5))))
+	x, y := float32(r.Min.X), float32(r.Min.Y)
+	bw, bh := float32(r.Dx()), float32(r.Dy())
+	pt := func(nx, ny float32) f32.Point { return f32.Pt(x+nx*bw, y+ny*bh) }
+	switch name {
+	case "info":
+		strokeMenuEllipse(g, image.Rect(int(x+bw*0.10), int(y+bh*0.10), int(x+bw*0.90), int(y+bh*0.90)), w, tint)
+		fillRRect(g, image.Rect(int(x+bw*0.46), int(y+bh*0.42), int(x+bw*0.54), int(y+bh*0.72)), maxInt(1, int(bw*0.04)), tint)
+		fillMenuEllipse(g, image.Rect(int(x+bw*0.43), int(y+bh*0.22), int(x+bw*0.57), int(y+bh*0.36)), tint)
+	case "share":
+		strokeMenuPath(g, w, tint, func(p *clip.Path) {
+			p.MoveTo(pt(0.28, 0.58))
+			p.LineTo(pt(0.28, 0.86))
+			p.LineTo(pt(0.72, 0.86))
+			p.LineTo(pt(0.72, 0.58))
+		})
+		strokeMenuPath(g, w, tint, func(p *clip.Path) {
+			p.MoveTo(pt(0.50, 0.68))
+			p.LineTo(pt(0.50, 0.14))
+			p.MoveTo(pt(0.28, 0.32))
+			p.LineTo(pt(0.50, 0.12))
+			p.LineTo(pt(0.72, 0.32))
+		})
+	case "folder":
+		strokeMenuPath(g, w, tint, func(p *clip.Path) {
+			p.MoveTo(pt(0.12, 0.80))
+			p.LineTo(pt(0.12, 0.22))
+			p.LineTo(pt(0.38, 0.22))
+			p.LineTo(pt(0.48, 0.36))
+			p.LineTo(pt(0.88, 0.36))
+			p.LineTo(pt(0.88, 0.80))
+			p.Close()
+		})
+	case "trash":
+		strokeMenuPath(g, w, tint, func(p *clip.Path) {
+			p.MoveTo(pt(0.16, 0.28))
+			p.LineTo(pt(0.84, 0.28))
+			p.MoveTo(pt(0.38, 0.28))
+			p.LineTo(pt(0.42, 0.14))
+			p.LineTo(pt(0.58, 0.14))
+			p.LineTo(pt(0.62, 0.28))
+			p.MoveTo(pt(0.26, 0.28))
+			p.LineTo(pt(0.32, 0.86))
+			p.LineTo(pt(0.68, 0.86))
+			p.LineTo(pt(0.74, 0.28))
+			p.MoveTo(pt(0.43, 0.43))
+			p.LineTo(pt(0.43, 0.72))
+			p.MoveTo(pt(0.57, 0.43))
+			p.LineTo(pt(0.57, 0.72))
+		})
+	case "link":
+		strokeRRect(g, image.Rect(int(x+bw*0.08), int(y+bh*0.32), int(x+bw*0.58), int(y+bh*0.68)), maxInt(2, int(bh*0.18)), w, tint)
+		strokeRRect(g, image.Rect(int(x+bw*0.42), int(y+bh*0.32), int(x+bw*0.92), int(y+bh*0.68)), maxInt(2, int(bh*0.18)), w, tint)
+	case "check-circle":
+		fillMenuEllipse(g, r, tint)
+		strokeMenuPath(g, float32(maxInt(1, g.Dp(unit.Dp(1.8)))), th.accentFg, func(p *clip.Path) {
+			p.MoveTo(pt(0.30, 0.52))
+			p.LineTo(pt(0.44, 0.66))
+			p.LineTo(pt(0.72, 0.36))
+		})
+	}
+}
+
+func (u *UI) drawTrackMenuIcon(g layout.Context, r image.Rectangle, item menuItem, tint color.NRGBA, th uiTheme) {
+	switch item.icon {
+	case "":
+		return
+	case "favorite":
+		if item.accent {
+			drawHeartFilled(g, r, tint)
+		} else {
+			u.drawIconTintCentered(g, r, "heart", 16, tint)
 		}
+	case "info", "share", "folder", "trash", "link", "check-circle":
+		drawTrackMenuVectorIcon(g, r, item.icon, tint, th)
+	default:
+		u.drawIconTintCentered(g, r, item.icon, 16, tint)
 	}
-	items = append(items,
-		menuItem{label: i18n.T("Play"), header: true},
-		menuItem{label: i18n.T("Play now"), action: closeAnd(func() { u.core.PlayNow(song) })},
-		menuItem{label: i18n.T("Play next"), action: closeAnd(func() { u.core.QueueNext(song) })},
-		menuItem{label: i18n.T("Add to queue"), action: closeAnd(func() { u.core.QueueAdd(song) })},
-		menuItem{label: i18n.T("Start track radio"), action: closeAnd(func() { u.core.StartTrackRadio(song) })},
-		menuItem{label: i18n.T("Library"), header: true},
-		menuItem{label: i18n.T("Add to Playlist..."), action: closeAnd(func() { u.openAddToPlaylistModal(song, snap) })},
-		menuItem{label: i18n.T("Open Playlists"), action: closeAnd(func() { u.core.SelectRoute("playlists") })},
-		menuItem{label: favoriteLabel(starred), action: closeAnd(func() { u.core.ToggleFavorite(song) })},
-		menuItem{label: i18n.T("Set rating"), header: true},
-		menuItem{rating: true},
-		menuItem{label: i18n.T("Actions"), header: true},
-	)
-	if job, ok := downloadJobForSong(snap, song.ID); ok {
-		items = append(items,
-			menuItem{label: i18n.T("Remove Download"), action: closeAnd(func() { u.core.DownloadRemove(job.ID, true) })},
-		)
-	} else {
-		items = append(items, menuItem{label: i18n.T("Download"), action: closeAnd(func() { u.core.DownloadSong(song) })})
+}
+
+func menuCenteredRect(box image.Rectangle, w, h int) image.Rectangle {
+	x := box.Min.X + (box.Dx()-w)/2
+	y := box.Min.Y + (box.Dy()-h)/2
+	return image.Rect(x, y, x+w, y+h)
+}
+
+func (u *UI) drawMenuRow(g layout.Context, menuKey string, idx int, item menuItem, innerW, rowY, rowH, labelX int, th uiTheme) {
+	key := fmt.Sprintf("%s:item:%d", menuKey, idx)
+	rowRect := image.Rect(0, rowY, innerW, rowY+rowH)
+	iconSize := g.Dp(unit.Dp(16))
+	iconPad := g.Dp(unit.Dp(8))
+	iconBox := image.Rect(iconPad, 0, iconPad+iconSize+iconPad, rowH)
+	drawContent := func(dg layout.Context) layout.Dimensions {
+		hover := float32(0)
+		if !item.disabled && item.kind != menuItemStatus {
+			hover = u.clickState(key).hoverT()
+		}
+		labelCol := colText
+		iconTint := colTextDim
+		if item.disabled {
+			labelCol = colMuted
+			iconTint = colMuted
+		} else if item.kind == menuItemStatus {
+			labelCol = colTextDim
+			iconTint = th.accent
+		} else if item.accent {
+			iconTint = th.accent
+		}
+		if hover > 0.35 {
+			labelCol = th.accentFg
+			iconTint = th.accentFg
+		}
+		u.drawTrackMenuIcon(dg, menuCenteredRect(iconBox, iconSize, iconSize), item, iconTint, th)
+		if item.label != "" {
+			u.drawTextRow(dg, image.Rect(labelX, 0, innerW-10, rowH), item.label, textOptions{size: 13, color: labelCol})
+		}
+		return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 	}
-	items = append(items,
-		menuItem{label: i18n.T("Share item"), action: closeAnd(func() { u.core.SetNote("Sharing is not available yet.") })},
-		menuItem{label: i18n.T("Go to"), header: true},
-		menuItem{label: i18n.T("Go to Album"), action: closeAnd(func() { u.core.GoToAlbum(song) })},
-		menuItem{label: i18n.T("Go to Artist"), action: closeAnd(func() { u.core.GoToArtist(song) })},
-		menuItem{label: i18n.T("Show track in file manager"), action: closeAnd(func() { u.core.ShowTrackPath(song) })},
-		menuItem{label: i18n.T("Info"), header: true},
-		menuItem{label: i18n.T("Edit Metadata"), action: closeAnd(func() { u.core.SetNote("Metadata editing is not available yet.") })},
-		menuItem{label: i18n.T("Get info"), action: closeAnd(func() { u.openTrackInfoModal(song) })},
-	)
-	pw := 264
-	rowH := 30
-	headerH := 22
-	ratingH := 36
-	contentH := 10
+	if item.disabled || item.kind == menuItemStatus {
+		withRect(g, rowRect, func(rg layout.Context) layout.Dimensions {
+			drawContent(rg)
+			return layout.Dimensions{Size: image.Pt(innerW, rowH)}
+		})
+		return
+	}
+	withRect(g, rowRect, func(rg layout.Context) layout.Dimensions {
+		_, c := u.clickable(rg, key, drawContent, func(dg layout.Context, sz image.Point, c *clickArea) {
+			fillHoverRRect(dg, image.Rectangle{Max: sz}, dg.Dp(unit.Dp(8)), th.accent, c.hoverT())
+		})
+		if c.clicked && item.action != nil {
+			item.action()
+		}
+		return layout.Dimensions{Size: image.Pt(innerW, rowH)}
+	})
+}
+
+func (u *UI) drawMenuRatingRow(g layout.Context, menuKey string, item menuItem, innerW, rowY, rowH, labelX int, th uiTheme) {
+	withRect(g, image.Rect(0, rowY, innerW, rowY+rowH), func(rg layout.Context) layout.Dimensions {
+		u.drawTextRow(rg, image.Rect(labelX, 0, innerW-10, rowH), i18n.T("Rating"), textOptions{size: 13, color: colText})
+		starBox := rg.Dp(unit.Dp(22))
+		starR := rg.Dp(unit.Dp(7))
+		if starR < 4 {
+			starR = 4
+		}
+		start := innerW - rg.Dp(unit.Dp(8)) - starBox*5
+		if minStart := labelX + rg.Dp(unit.Dp(48)); start < minStart {
+			start = minStart
+		}
+		for s := 1; s <= 5; s++ {
+			star := s
+			key := fmt.Sprintf("%s:rate:%d", menuKey, star)
+			sr := image.Rect(start+(star-1)*starBox, 0, start+star*starBox, rowH)
+			withRect(rg, sr, func(sg layout.Context) layout.Dimensions {
+				_, c := u.clickable(sg, key, func(dg layout.Context) layout.Dimensions {
+					col := surfaceA(0x55)
+					if star <= item.value {
+						col = th.accent
+					} else if u.clickState(key).hoverT() > 0.001 {
+						col = surfaceA(0x88)
+					}
+					drawStar(dg, image.Pt(sr.Dx()/2, rowH/2), starR, col)
+					return layout.Dimensions{Size: sr.Size()}
+				}, func(dg layout.Context, sz image.Point, c *clickArea) {
+					d := minInt(sz.X, sz.Y) - dg.Dp(unit.Dp(6))
+					if d < 8 {
+						d = minInt(sz.X, sz.Y)
+					}
+					x, y := (sz.X-d)/2, (sz.Y-d)/2
+					fillHoverRRect(dg, image.Rect(x, y, x+d, y+d), d/2, hoverA(0x18), c.hoverT())
+				})
+				if c.clicked && item.onRate != nil {
+					next := star
+					if next == item.value {
+						next = 0
+					}
+					item.onRate(next)
+				}
+				return layout.Dimensions{Size: sr.Size()}
+			})
+		}
+		return layout.Dimensions{Size: image.Pt(innerW, rowH)}
+	})
+}
+
+// drawMenuPopup lays out a shared glass context menu at pos. menuKey namespaces
+// pointer state and scroll state so each kind of context menu is independent.
+func (u *UI) drawMenuPopup(gtx layout.Context, snap appcore.Snapshot, W, H int, menuKey string, pos image.Point, items []menuItem, onDismiss func()) {
+	u.drawModalBackdrop(gtx, menuKey+":backdrop", W, H, onDismiss)
+	for len(items) > 0 && items[len(items)-1].kind == menuItemDivider {
+		items = items[:len(items)-1]
+	}
+	if len(items) == 0 {
+		return
+	}
+	th := makeTheme(snap)
+	pw := gtx.Dp(unit.Dp(276))
+	if pw > W-16 {
+		pw = W - 16
+	}
+	if pw < 180 {
+		pw = 180
+	}
+	rowH := gtx.Dp(unit.Dp(34))
+	dividerH := gtx.Dp(unit.Dp(9))
+	pad := gtx.Dp(unit.Dp(6))
+	labelX := gtx.Dp(unit.Dp(38))
+	contentH := pad * 2
 	for _, it := range items {
-		switch {
-		case it.header:
-			contentH += headerH
-		case it.rating:
-			contentH += ratingH
-		default:
+		if it.kind == menuItemDivider {
+			contentH += dividerH
+		} else {
 			contentH += rowH
 		}
 	}
@@ -372,8 +564,8 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 	if ph > maxH {
 		ph = maxH
 	}
-	x := u.trackMenuPos.X
-	y := u.trackMenuPos.Y
+	x := pos.X
+	y := pos.Y
 	if x+pw > W-8 {
 		x = W - pw - 8
 	}
@@ -389,60 +581,25 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 	rect := image.Rect(x, y, x+pw, y+ph)
 	glassPanel(gtx, rect, 14)
 	withRect(gtx, rect, func(g layout.Context) layout.Dimensions {
-		u.scrollArea(g, "trackmenu:scroll", func(g layout.Context) layout.Dimensions {
+		u.scrollArea(g, menuKey+":scroll", func(g layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(6), Left: unit.Dp(6), Right: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(g, func(g layout.Context) layout.Dimensions {
 				return u.fullWidth(g, func(g layout.Context) layout.Dimensions {
 					innerW := g.Constraints.Max.X
 					y := 0
 					for i, it := range items {
-						idx := i
-						item := it
-						if item.header {
-							u.drawTextRect(g, image.Rect(8, y+4, innerW-8, y+headerH), strings.ToUpper(item.label), textOptions{size: 10, color: colFaint, bold: true})
-							y += headerH
-							continue
+						switch it.kind {
+						case menuItemDivider:
+							lineY := y + dividerH/2
+							inset := g.Dp(unit.Dp(8))
+							fillRect(g, image.Rect(inset, lineY, innerW-inset, lineY+1), surfaceA(0x18))
+							y += dividerH
+						case menuItemRating:
+							u.drawMenuRatingRow(g, menuKey, it, innerW, y, rowH, labelX, th)
+							y += rowH
+						default:
+							u.drawMenuRow(g, menuKey, i, it, innerW, y, rowH, labelX, th)
+							y += rowH
 						}
-						if item.rating {
-							rx := 4
-							withRect(g, image.Rect(0, y, innerW, y+ratingH), func(rg layout.Context) layout.Dimensions {
-								for rating := 1; rating <= 5; rating++ {
-									rv := rating
-									bw := gtxDp(rg, 32)
-									withRect(rg, image.Rect(rx, 2, rx+bw, ratingH-2), func(bg layout.Context) layout.Dimensions {
-										u.button(bg, fmt.Sprintf("trackmenu:rate:%d", rv), buttonSpec{Label: fmt.Sprintf("%d", rv), W: bw, H: ratingH - 4, Flat: true, TextSize: 11}, th, func() {
-											u.trackMenuOpen = false
-											u.core.SetSongRating(song, rv)
-										})
-										return layout.Dimensions{Size: image.Pt(bw, ratingH-4)}
-									})
-									rx += bw + gtxDp(rg, 4)
-								}
-								cw := gtxDp(rg, 62)
-								withRect(rg, image.Rect(rx, 2, rx+cw, ratingH-2), func(bg layout.Context) layout.Dimensions {
-									u.button(bg, "trackmenu:rate:0", buttonSpec{Label: i18n.T("Clear rating"), W: cw, H: ratingH - 4, Flat: true, TextSize: 11}, th, func() {
-										u.trackMenuOpen = false
-										u.core.SetSongRating(song, 0)
-									})
-									return layout.Dimensions{Size: image.Pt(cw, ratingH-4)}
-								})
-								return layout.Dimensions{Size: image.Pt(innerW, ratingH)}
-							})
-							y += ratingH
-							continue
-						}
-						withRect(g, image.Rect(0, y, innerW, y+rowH), func(rg layout.Context) layout.Dimensions {
-							_, c := u.clickable(rg, fmt.Sprintf("trackmenu:item:%d", idx), func(dg layout.Context) layout.Dimensions {
-								u.drawTextRow(dg, image.Rect(10, 0, innerW-10, rowH), item.label, textOptions{size: 13, color: colText})
-								return layout.Dimensions{Size: image.Pt(innerW, rowH)}
-							}, func(dg layout.Context, sz image.Point, c *clickArea) {
-								fillHoverRRect(dg, image.Rectangle{Max: sz}, 7, hoverA(0x0C), c.hoverT())
-							})
-							if c.clicked && item.action != nil {
-								item.action()
-							}
-							return layout.Dimensions{Size: image.Pt(innerW, rowH)}
-						})
-						y += rowH
 					}
 					return layout.Dimensions{Size: image.Pt(innerW, y)}
 				})
@@ -452,11 +609,259 @@ func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 	})
 }
 
+func (u *UI) drawTrackMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, H int) {
+	song := u.trackMenuSong
+	starred := songStarred(song, snap)
+	rating := song.UserRating
+	if v, ok := snap.Ratings[song.ID]; ok {
+		rating = v
+	}
+	if rating < 0 {
+		rating = 0
+	} else if rating > 5 {
+		rating = 5
+	}
+	closeAnd := func(fn func()) func() {
+		return func() {
+			u.trackMenuOpen = false
+			if fn != nil {
+				fn()
+			}
+		}
+	}
+	var items []menuItem
+	addDivider := func() {
+		if len(items) > 0 && items[len(items)-1].kind != menuItemDivider {
+			items = append(items, menuItem{kind: menuItemDivider})
+		}
+	}
+	items = append(items,
+		menuItem{icon: "play", label: i18n.T("Play"), action: closeAnd(func() { u.core.PlayNow(song) })},
+		menuItem{icon: "next", label: i18n.T("Play Next"), action: closeAnd(func() { u.core.QueueNext(song) })},
+		menuItem{icon: "queue", label: i18n.T("Add to Queue"), action: closeAnd(func() { u.core.QueueAdd(song) })},
+	)
+	addDivider()
+	items = append(items,
+		menuItem{icon: "favorite", label: favoriteLabel(starred), accent: starred, action: closeAnd(func() { u.core.ToggleFavorite(song) })},
+		menuItem{kind: menuItemRating, label: i18n.T("Rating"), value: rating, onRate: func(next int) {
+			u.trackMenuOpen = false
+			if u.core != nil {
+				u.core.SetSongRating(song, next)
+			}
+		}},
+		menuItem{icon: "playlist", label: i18n.T("Add to Playlist"), action: closeAnd(func() { u.openAddToPlaylistModal(song, snap) })},
+	)
+	addDivider()
+	items = append(items, menuItem{icon: "radar", label: i18n.T("Start Radio"), action: closeAnd(func() { u.core.StartTrackRadio(song) })})
+	if song.AlbumID != "" {
+		items = append(items, menuItem{icon: "disc", label: i18n.T("Go to Album"), action: closeAnd(func() { u.core.GoToAlbum(song) })})
+	}
+	if song.ArtistID != "" {
+		items = append(items, menuItem{icon: "person", label: i18n.T("Go to Artist"), action: closeAnd(func() { u.core.GoToArtist(song) })})
+	}
+	if song.Path != "" {
+		items = append(items, menuItem{icon: "folder", label: i18n.T("Show in Folder"), action: closeAnd(func() { u.core.ShowTrackPath(song) })})
+	}
+	addDivider()
+	items = append(items,
+		menuItem{icon: "link", label: i18n.T("Copy Song Link"), action: closeAnd(func() { u.core.CopySongLink(song) })},
+		menuItem{icon: "share", label: i18n.T("Share"), action: closeAnd(func() { u.openShareModal(song) })},
+		menuItem{icon: "info", label: i18n.T("Song Info…"), action: closeAnd(func() { u.openTrackInfoModal(song) })},
+	)
+	addDivider()
+	if job, ok := downloadJobForSong(snap, song.ID); ok {
+		items = append(items,
+			menuItem{kind: menuItemStatus, icon: "check-circle", label: i18n.T("Downloaded")},
+			menuItem{icon: "trash", label: i18n.T("Remove Download"), action: closeAnd(func() { u.core.DownloadRemove(job.ID, true) })},
+		)
+	} else {
+		items = append(items, menuItem{icon: "download", label: i18n.T("Download"), action: closeAnd(func() { u.core.DownloadSong(song) })})
+	}
+	u.drawMenuPopup(gtx, snap, W, H, "trackmenu", u.trackMenuPos, items, func() { u.trackMenuOpen = false })
+}
+
+func (u *UI) openAlbumMenu(album subsonic.Album) {
+	if album.ID == "" {
+		return
+	}
+	u.albumMenuOpen = true
+	u.albumMenuAlbum = album
+	u.albumMenuPos = image.Pt(int(u.rootPointer.pos.X), int(u.rootPointer.pos.Y))
+	u.trackMenuOpen = false
+	u.artistMenuOpen = false
+	u.serverMenuOpen = false
+	u.tunerOpen = false
+	u.suggestHidden = true
+	u.suggestions = nil
+}
+
+func (u *UI) openArtistMenu(artist subsonic.Artist) {
+	if artist.ID == "" {
+		return
+	}
+	u.artistMenuOpen = true
+	u.artistMenuArtist = artist
+	u.artistMenuPos = image.Pt(int(u.rootPointer.pos.X), int(u.rootPointer.pos.Y))
+	u.trackMenuOpen = false
+	u.albumMenuOpen = false
+	u.serverMenuOpen = false
+	u.tunerOpen = false
+	u.suggestHidden = true
+	u.suggestions = nil
+}
+
+func albumStarred(album subsonic.Album, snap appcore.Snapshot) bool {
+	if album.ID == "" {
+		return false
+	}
+	if v, ok := snap.AlbumFavOverrides[album.ID]; ok {
+		return v
+	}
+	if album.Starred != "" {
+		return true
+	}
+	for _, item := range snap.LibraryStarred.Albums {
+		if item.ID == album.ID {
+			return true
+		}
+	}
+	return false
+}
+
+func artistStarred(artist subsonic.Artist, snap appcore.Snapshot) bool {
+	if artist.ID == "" {
+		return false
+	}
+	if v, ok := snap.ArtistFavOverrides[artist.ID]; ok {
+		return v
+	}
+	if artist.Starred != "" {
+		return true
+	}
+	for _, item := range snap.LibraryStarred.Artists {
+		if item.ID == artist.ID {
+			return true
+		}
+	}
+	return false
+}
+
+func albumDownloadsComplete(album subsonic.Album, snap appcore.Snapshot) bool {
+	if album.ID == "" || album.SongCount <= 0 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, job := range snap.Downloads {
+		if job.Status != downloads.StatusCompleted {
+			continue
+		}
+		if job.Group == "album:"+album.ID && job.SongID != "" {
+			seen[job.SongID] = true
+		}
+	}
+	for _, song := range snap.LibrarySongs {
+		if song.AlbumID == album.ID && song.ID != "" && snap.DownloadedSongIDs[song.ID] {
+			seen[song.ID] = true
+		}
+	}
+	return len(seen) >= album.SongCount
+}
+
+func (u *UI) drawAlbumMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, H int) {
+	album := u.albumMenuAlbum
+	if album.ID == "" {
+		u.albumMenuOpen = false
+		return
+	}
+	closeAnd := func(fn func()) func() {
+		return func() {
+			u.albumMenuOpen = false
+			if fn != nil {
+				fn()
+			}
+		}
+	}
+	var items []menuItem
+	addDivider := func() {
+		if len(items) > 0 && items[len(items)-1].kind != menuItemDivider {
+			items = append(items, menuItem{kind: menuItemDivider})
+		}
+	}
+	items = append(items,
+		menuItem{icon: "play", label: i18n.T("Play"), action: closeAnd(func() { u.core.PlayAlbumByID(album.ID) })},
+		menuItem{icon: "shuffle", label: i18n.T("Shuffle"), action: closeAnd(func() { u.core.PlayAlbumShuffleByID(album.ID) })},
+	)
+	addDivider()
+	items = append(items,
+		menuItem{icon: "next", label: i18n.T("Play Next"), action: closeAnd(func() { u.core.QueueAlbumByID(album.ID, true) })},
+		menuItem{icon: "queue", label: i18n.T("Add to Queue"), action: closeAnd(func() { u.core.QueueAlbumByID(album.ID, false) })},
+	)
+	addDivider()
+	items = append(items, menuItem{icon: "radar", label: i18n.T("Start Radio"), action: closeAnd(func() { u.core.StartAlbumRadio(album) })})
+	addDivider()
+	starred := albumStarred(album, snap)
+	items = append(items, menuItem{icon: "favorite", label: favoriteLabel(starred), accent: starred, action: closeAnd(func() { u.core.ToggleFavoriteAlbum(album) })})
+	if albumDownloadsComplete(album, snap) {
+		items = append(items, menuItem{icon: "trash", label: i18n.T("Remove Download"), action: closeAnd(func() { u.core.RemoveAlbumDownloads(album) })})
+	} else {
+		items = append(items, menuItem{icon: "download", label: i18n.T("Download Album"), action: closeAnd(func() {
+			u.core.DownloadAlbum(subsonic.AlbumWithSongs{Album: album})
+		})})
+	}
+	if album.ArtistID != "" {
+		addDivider()
+		artistName := album.Artist
+		if artistName == "" && len(album.Artists) > 0 {
+			artistName = album.Artists[0].Name
+		}
+		items = append(items, menuItem{icon: "person", label: i18n.T("Go to Artist"), action: closeAnd(func() {
+			u.core.OpenArtist(subsonic.Artist{ID: album.ArtistID, Name: artistName})
+		})})
+	}
+	u.drawMenuPopup(gtx, snap, W, H, "albummenu", u.albumMenuPos, items, func() { u.albumMenuOpen = false })
+}
+
+func (u *UI) drawArtistMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, H int) {
+	artist := u.artistMenuArtist
+	if artist.ID == "" {
+		u.artistMenuOpen = false
+		return
+	}
+	closeAnd := func(fn func()) func() {
+		return func() {
+			u.artistMenuOpen = false
+			if fn != nil {
+				fn()
+			}
+		}
+	}
+	var items []menuItem
+	addDivider := func() {
+		if len(items) > 0 && items[len(items)-1].kind != menuItemDivider {
+			items = append(items, menuItem{kind: menuItemDivider})
+		}
+	}
+	items = append(items,
+		menuItem{icon: "play", label: i18n.T("Play"), action: closeAnd(func() { u.core.PlayArtistSongs(artist) })},
+		menuItem{icon: "shuffle", label: i18n.T("Shuffle"), action: closeAnd(func() { u.core.PlayArtistShuffled(artist) })},
+	)
+	addDivider()
+	items = append(items,
+		menuItem{icon: "next", label: i18n.T("Play Next"), action: closeAnd(func() { u.core.QueueArtistSongs(artist, true) })},
+		menuItem{icon: "queue", label: i18n.T("Add to Queue"), action: closeAnd(func() { u.core.QueueArtistSongs(artist, false) })},
+		menuItem{icon: "sparkle", label: i18n.T("Instant Mix"), action: closeAnd(func() { u.core.StartArtistInstantMix(artist) })},
+	)
+	addDivider()
+	starred := artistStarred(artist, snap)
+	items = append(items, menuItem{icon: "favorite", label: favoriteLabel(starred), accent: starred, action: closeAnd(func() { u.core.ToggleFavoriteArtist(artist) })})
+	u.drawMenuPopup(gtx, snap, W, H, "artistmenu", u.artistMenuPos, items, func() { u.artistMenuOpen = false })
+}
+
 func favoriteLabel(starred bool) string {
 	if starred {
-		return i18n.T("Remove from favorites")
+		return i18n.T("Unfavorite")
 	}
-	return i18n.T("Add to favorites")
+	return i18n.T("Favorite")
 }
 
 var _ = subsonic.Song{}

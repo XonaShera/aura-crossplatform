@@ -4,6 +4,9 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"gioui.org/layout"
+	"gioui.org/unit"
 )
 
 func TestGreetingHourBoundaries(t *testing.T) {
@@ -135,5 +138,16 @@ func TestGreetingTransitionSample(t *testing.T) {
 	out, in, outRise, inRise = greetingTransitionSample(0.4, true)
 	if outRise != 0 || inRise != 0 || out+in != 1 {
 		t.Fatalf("reduced transition = %v %v %v %v", out, in, outRise, inRise)
+	}
+}
+
+func TestGreetingClipRectAllowsGlyphOverhang(t *testing.T) {
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	r := greetingClipRect(gtx, 320, 40, 110)
+	if r.Min.X >= 0 || r.Min.Y >= 40 {
+		t.Fatalf("clip rect should extend above and left for glyph overhang: %v", r)
+	}
+	if r.Max.X <= 320 || r.Max.Y <= 150 {
+		t.Fatalf("clip rect should extend below and right for glyph overhang: %v", r)
 	}
 }

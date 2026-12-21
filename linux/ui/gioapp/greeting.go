@@ -235,6 +235,16 @@ func (u *UI) drawGreetingStatsLayer(gtx layout.Context, width, y int, txt string
 	})
 }
 
+// greetingClipRect pads the logical text box so display-font overhangs are not
+// cut off. Vavin's descenders (for example the tail of "g") extend below the
+// font's declared descent, which made the large greeting look cropped when
+// clipped to its measured line height.
+func greetingClipRect(gtx layout.Context, width, top, height int) image.Rectangle {
+	padX := gtx.Dp(unit.Dp(3))
+	padY := gtx.Dp(unit.Dp(10))
+	return image.Rect(-padX, top-padY, width+padX, top+height+padY)
+}
+
 // homeGreetingWidget draws the time-of-day greeting and the quiet server/stats
 // line beneath it. Its layout height follows the animated transition so the
 // home sections below glide rather than jump when the text changes.
@@ -322,7 +332,7 @@ func (u *UI) homeGreetingWidget(snap appcore.Snapshot) layout.Widget {
 		titleH := st.titleH
 		statsH := st.statsH
 		if titleH > 0 {
-			area := clip.Rect(image.Rect(0, 0, width, titleH)).Push(gtx.Ops)
+			area := clip.Rect(greetingClipRect(gtx, width, 0, titleH)).Push(gtx.Ops)
 			u.drawGreetingTitleLayer(gtx, width, st.title, titleAlpha, titleOffset)
 			area.Pop()
 		}
@@ -332,7 +342,7 @@ func (u *UI) homeGreetingWidget(snap appcore.Snapshot) layout.Widget {
 		}
 		statsY := titleH + gap
 		if statsH > 0 {
-			area := clip.Rect(image.Rect(0, statsY, width, statsY+statsH)).Push(gtx.Ops)
+			area := clip.Rect(greetingClipRect(gtx, width, statsY, statsH)).Push(gtx.Ops)
 			u.drawGreetingStatsLayer(gtx, width, statsY, st.stats, statsAlpha, statsOffset)
 			area.Pop()
 		}
@@ -364,7 +374,7 @@ func (u *UI) drawGreetingTransition(gtx layout.Context, width int, st *greetingA
 	rise := float64(gtx.Dp(unit.Dp(greetingTransitionRiseDP)))
 
 	if titleH > 0 {
-		area := clip.Rect(image.Rect(0, 0, width, titleH)).Push(gtx.Ops)
+		area := clip.Rect(greetingClipRect(gtx, width, 0, titleH)).Push(gtx.Ops)
 		if st.fromTitle != st.title {
 			u.drawGreetingTitleLayer(gtx, width, st.fromTitle, outA*titleAlpha,
 				titleOffset-int(math.Round(outRise*rise)))
@@ -378,7 +388,7 @@ func (u *UI) drawGreetingTransition(gtx layout.Context, width int, st *greetingA
 
 	statsY := titleH + gap
 	if statsH > 0 {
-		area := clip.Rect(image.Rect(0, statsY, width, statsY+statsH)).Push(gtx.Ops)
+		area := clip.Rect(greetingClipRect(gtx, width, statsY, statsH)).Push(gtx.Ops)
 		if st.fromStats != st.stats {
 			u.drawGreetingStatsLayer(gtx, width, statsY, st.fromStats, outA*statsAlpha,
 				statsOffset-int(math.Round(outRise*rise)))

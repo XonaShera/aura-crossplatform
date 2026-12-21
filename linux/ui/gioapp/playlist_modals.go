@@ -35,6 +35,9 @@ func (u *UI) closeTopModal() bool {
 		return true
 	}
 	switch {
+	case u.shareOpen:
+		u.closeShareModal()
+		return true
 	case u.trackInfoOpen:
 		u.closeTrackInfoModal()
 		return true
@@ -90,6 +93,8 @@ func (u *UI) openAddToPlaylistModal(song subsonic.Song, snap appcore.Snapshot) {
 	}
 	u.closePlaylistModals()
 	u.trackMenuOpen = false
+	u.albumMenuOpen = false
+	u.artistMenuOpen = false
 	u.playlistAddSong = song
 	u.playlistAddOpen = true
 	if !snap.PlaylistsLoaded && !snap.PlaylistsLoading {
@@ -170,6 +175,8 @@ func (u *UI) modalPanel(gtx layout.Context, key string, rect image.Rectangle, co
 
 func (u *UI) drawModals(gtx layout.Context, snap appcore.Snapshot, th uiTheme, W, H int) {
 	switch {
+	case u.shareOpen:
+		u.drawShareModal(gtx, snap, th, W, H)
 	case u.trackInfoOpen:
 		u.drawTrackInfoModal(gtx, snap, th, W, H)
 	case u.playlistCreateOpen:

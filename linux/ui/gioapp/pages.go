@@ -377,6 +377,8 @@ func (u *UI) openTrackMenu(song subsonic.Song) {
 	u.trackMenuSong = song
 	pos := image.Pt(int(u.rootPointer.pos.X), int(u.rootPointer.pos.Y))
 	u.trackMenuPos = pos
+	u.albumMenuOpen = false
+	u.artistMenuOpen = false
 	u.serverMenuOpen = false
 	u.tunerOpen = false
 	u.suggestHidden = true
@@ -750,6 +752,9 @@ func (u *UI) albumGrid(gtx layout.Context, keyPrefix string, albums []subsonic.A
 			if c.clicked && !nestedArtist && !nestedPlay {
 				u.core.OpenAlbum(al)
 			}
+			if c.rightClicked {
+				u.openAlbumMenu(al)
+			}
 			return layout.Dimensions{Size: image.Pt(cover, cardH)}
 		})
 	}
@@ -802,6 +807,9 @@ func (u *UI) artistGrid(gtx layout.Context, keyPrefix string, artists []subsonic
 			}, nil)
 			if c.clicked {
 				u.core.OpenArtist(ar)
+			}
+			if c.rightClicked {
+				u.openArtistMenu(ar)
 			}
 			return layout.Dimensions{Size: image.Pt(cover, cardH)}
 		})
@@ -867,6 +875,9 @@ func (u *UI) recentFlow(gtx layout.Context, keyPrefix string, albums []subsonic.
 			})
 			if c.clicked && !nestedPlay {
 				u.core.OpenAlbum(al)
+			}
+			if c.rightClicked {
+				u.openAlbumMenu(al)
 			}
 			return layout.Dimensions{Size: image.Pt(cardW, cardH)}
 		})
@@ -1114,6 +1125,9 @@ func (u *UI) homeShelfCard(gtx layout.Context, key string, album subsonic.Album,
 	if c.clicked && !nestedArtist && !nestedPlay {
 		u.core.OpenAlbum(al)
 	}
+	if c.rightClicked {
+		u.openAlbumMenu(al)
+	}
 }
 
 func (u *UI) homeShelfWidget(title, keyPrefix string, albums []subsonic.Album, th uiTheme, snap appcore.Snapshot, showRefresh bool) layout.Widget {
@@ -1198,6 +1212,9 @@ func (u *UI) homeArtistShelfWidget(title, keyPrefix string, artists []subsonic.A
 					if c.clicked {
 						u.core.OpenArtist(ar)
 					}
+					if c.rightClicked {
+						u.openArtistMenu(ar)
+					}
 					return layout.Dimensions{Size: image.Pt(cover, cardH)}
 				})
 			}
@@ -1268,6 +1285,9 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 					}, nil)
 					if c.clicked && !nestedArtist && !nestedPlay && onPlay != nil {
 						onPlay(i)
+					}
+					if c.rightClicked {
+						u.openTrackMenu(sg)
 					}
 					return layout.Dimensions{Size: image.Pt(cover, cardH)}
 				})
@@ -1618,6 +1638,9 @@ func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 					if c.clicked {
 						u.core.OpenArtist(ar)
 					}
+					if c.rightClicked {
+						u.openArtistMenu(ar)
+					}
 					return layout.Dimensions{Size: image.Pt(W, rowH)}
 				})
 			}
@@ -1809,6 +1832,9 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 					if c.clicked && !nestedPlay {
 						u.core.OpenArtist(ar)
 					}
+					if c.rightClicked {
+						u.openArtistMenu(ar)
+					}
 					return layout.Dimensions{Size: image.Pt(W, rowH)}
 				})
 			}
@@ -1869,6 +1895,9 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 					})
 					if c.clicked && !nestedPlay {
 						u.core.OpenAlbum(al)
+					}
+					if c.rightClicked {
+						u.openAlbumMenu(al)
 					}
 					return layout.Dimensions{Size: image.Pt(W, rowH)}
 				})

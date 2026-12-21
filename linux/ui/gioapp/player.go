@@ -628,6 +628,8 @@ func lyricOpacityAt(target, idx int) float32 {
 		return 1
 	case 1:
 		return 0.28
+	case 2:
+		return 0.16
 	default:
 		return 0
 	}

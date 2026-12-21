@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/f32"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -147,18 +149,30 @@ type UI struct {
 	settingsClipboardText          string
 
 	// menus
-	serverMenuOpen bool
-	trackMenuOpen  bool
-	trackMenuSong  subsonic.Song
-	trackMenuPos   image.Point
-	sidebarRect    image.Rectangle
-	searchRect     image.Rectangle
-	serverPillRect image.Rectangle
-	mainPageRect   image.Rectangle
+	serverMenuOpen   bool
+	trackMenuOpen    bool
+	trackMenuSong    subsonic.Song
+	trackMenuPos     image.Point
+	albumMenuOpen    bool
+	albumMenuAlbum   subsonic.Album
+	albumMenuPos     image.Point
+	artistMenuOpen   bool
+	artistMenuArtist subsonic.Artist
+	artistMenuPos    image.Point
+	sidebarRect      image.Rectangle
+	searchRect       image.Rectangle
+	serverPillRect   image.Rectangle
+	mainPageRect     image.Rectangle
 
 	// track info modal
 	trackInfoOpen bool
 	trackInfoSong subsonic.Song
+
+	// share modal / clipboard
+	shareOpen           bool
+	shareSong           subsonic.Song
+	shareCopiedPlatform string
+	lastClipboardSeq    uint64
 
 	// playlist modals
 	playlistCreateOpen bool
@@ -353,6 +367,12 @@ func (u *UI) Frame(gtx layout.Context) {
 	// read global pointer position (pass-through)
 	u.readRootPointer(gtx)
 	u.handleGlobalKeys(gtx)
+	if snap.ClipboardSeq != 0 && snap.ClipboardSeq != u.lastClipboardSeq {
+		u.lastClipboardSeq = snap.ClipboardSeq
+		if txt := snap.ClipboardText; txt != "" {
+			gtx.Execute(clipboard.WriteCmd{Type: "text/plain", Data: io.NopCloser(strings.NewReader(txt))})
+		}
+	}
 
 	// responsive breakpoint
 	narrow := w < gtx.Dp(unit.Dp(1000))
@@ -418,6 +438,12 @@ func (u *UI) Frame(gtx layout.Context) {
 		}
 		if u.trackMenuOpen {
 			u.drawTrackMenuOverlay(gtx, snap, w, h)
+		}
+		if u.albumMenuOpen {
+			u.drawAlbumMenuOverlay(gtx, snap, w, h)
+		}
+		if u.artistMenuOpen {
+			u.drawArtistMenuOverlay(gtx, snap, w, h)
 		}
 		if u.serverMenuOpen {
 			u.drawServerMenuOverlay(gtx, snap, w, h)
@@ -499,6 +525,8 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 		case ke.Name == "," && ke.Modifiers == key.ModShortcut:
 			u.nowPlayingOpen = false
 			u.trackMenuOpen = false
+			u.albumMenuOpen = false
+			u.artistMenuOpen = false
 			u.serverMenuOpen = false
 			u.tunerOpen = false
 			u.core.OpenSettings()
@@ -507,6 +535,10 @@ func (u *UI) handleGlobalKeys(gtx layout.Context) {
 				// handled by the modal layer
 			} else if u.trackMenuOpen {
 				u.trackMenuOpen = false
+			} else if u.albumMenuOpen {
+				u.albumMenuOpen = false
+			} else if u.artistMenuOpen {
+				u.artistMenuOpen = false
 			} else if u.serverMenuOpen {
 				u.serverMenuOpen = false
 			} else if u.tunerOpen {
