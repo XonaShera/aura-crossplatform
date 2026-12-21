@@ -335,6 +335,15 @@ func (u *UI) button(gtx layout.Context, key string, spec buttonSpec, th uiTheme,
 		textColor = colTextDim
 	}
 	drawButtonIcon := func(g layout.Context) layout.Dimensions {
+		if spec.Icon == "share" {
+			tint := textColor
+			if spec.HasIconTint {
+				tint = spec.IconTint
+			}
+			sz := g.Dp(unit.Dp(float32(iconSize)))
+			drawTrackMenuVectorIcon(g, image.Rect(0, 0, sz, sz), "share", tint, th)
+			return layout.Dimensions{Size: image.Pt(sz, sz)}
+		}
 		if spec.HasIconTint {
 			return u.drawIconTint(g, spec.Icon, iconSize, spec.IconTint)
 		}

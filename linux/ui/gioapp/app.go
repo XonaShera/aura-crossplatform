@@ -170,6 +170,7 @@ type UI struct {
 
 	// share modal / clipboard
 	shareOpen           bool
+	shareKey            string
 	shareSong           subsonic.Song
 	shareCopiedPlatform string
 	lastClipboardSeq    uint64

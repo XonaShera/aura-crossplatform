@@ -52,6 +52,7 @@ func (u *UI) openShareModal(song subsonic.Song) {
 	u.tunerOpen = false
 	u.closePlaylistModals()
 	u.shareOpen = true
+	u.shareKey = song.ID
 	u.shareSong = song
 	u.shareCopiedPlatform = ""
 	if u.scrolls != nil {
@@ -65,8 +66,34 @@ func (u *UI) openShareModal(song subsonic.Song) {
 	}
 }
 
+func (u *UI) openAlbumShareModal(album subsonic.Album) {
+	if album.ID == "" && strings.TrimSpace(album.Name) == "" {
+		return
+	}
+	u.trackMenuOpen = false
+	u.albumMenuOpen = false
+	u.artistMenuOpen = false
+	u.serverMenuOpen = false
+	u.tunerOpen = false
+	u.closePlaylistModals()
+	u.shareOpen = true
+	u.shareKey = "album:" + album.ID
+	u.shareSong = subsonic.Song{}
+	u.shareCopiedPlatform = ""
+	if u.scrolls != nil {
+		if st := u.scrolls["sharemodal:scroll"]; st != nil {
+			st.offset = 0
+			st.target = 0
+		}
+	}
+	if u.core != nil {
+		u.core.ShareAlbum(album)
+	}
+}
+
 func (u *UI) closeShareModal() {
 	u.shareOpen = false
+	u.shareKey = ""
 	u.shareSong = subsonic.Song{}
 	u.shareCopiedPlatform = ""
 }
@@ -282,7 +309,11 @@ func (u *UI) drawShareModal(gtx layout.Context, snap appcore.Snapshot, th uiThem
 		footerY := ph - pad - btnH
 		bodyTop := titleH
 		bodyBottom := footerY - pg.Dp(unit.Dp(8))
-		loading := snap.Share.SongID != song.ID || snap.Share.Loading
+		expected := u.shareKey
+		if expected == "" {
+			expected = song.ID
+		}
+		loading := snap.Share.SongID != expected || snap.Share.Loading
 		if loading {
 			u.drawTextRow(pg, image.Rect(pad, bodyTop, pw-pad, bodyBottom), i18n.T("Finding links..."), textOptions{size: 14, color: colTextDim, align: text.Middle})
 		} else if bodyBottom > bodyTop {

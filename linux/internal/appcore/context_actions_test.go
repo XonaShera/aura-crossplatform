@@ -177,3 +177,97 @@ func TestCopySongLinkUsesUniversalLink(t *testing.T) {
 		t.Fatal("expected the iTunes catalogue to be queried")
 	}
 }
+
+func TestCombineFavoriteSongsDeduplicates(t *testing.T) {
+	fav := []subsonic.Song{
+		{ID: "s1", Title: "One"},
+		{ID: "s2", Title: "Two"},
+	}
+	albumSongs := [][]subsonic.Song{
+		{
+			{ID: "s2", Title: "Two"},
+			{ID: "s3", Title: "Three"},
+		},
+		{
+			{ID: "s3", Title: "Three"},
+			{ID: "s4", Title: "Four"},
+		},
+	}
+	got := combineFavoriteSongs(fav, albumSongs)
+	if len(got) != 4 {
+		t.Fatalf("len = %d, want 4: %#v", len(got), got)
+	}
+	want := []string{"s1", "s2", "s3", "s4"}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("got[%d].ID = %q, want %q", i, got[i].ID, id)
+		}
+	}
+}
+
+func TestPlayFavoritesIncludesAlbumsFallbackAndOverrides(t *testing.T) {
+	a, _ := newShareTestApp(t)
+	a.mu.Lock()
+	a.client = nil // force fallback to cached librarySongs
+	a.libraryStarred = subsonic.Starred2{
+		Songs: []subsonic.Song{
+			{ID: "s1", Title: "Fav Song"},
+			{ID: "s2", Title: "Unstarred Song"},
+		},
+		Albums: []subsonic.Album{
+			{ID: "al1", Name: "Fav Album"},
+			{ID: "al2", Name: "Unstarred Album"},
+		},
+	}
+	a.librarySongs = []subsonic.Song{
+		{ID: "s1", AlbumID: "al1", Title: "Fav Song"},
+		{ID: "s3", AlbumID: "al1", Title: "Album Track"},
+		{ID: "s4", AlbumID: "al2", Title: "Skip Track"},
+	}
+	a.favOverrides = map[string]bool{"s2": false}
+	a.albumFavOverrides = map[string]bool{"al2": false}
+	a.mu.Unlock()
+
+	a.PlayFavorites(false)
+	snap := a.Snapshot()
+	if len(snap.Queue) != 2 {
+		t.Fatalf("queue len = %d, want 2: %#v", len(snap.Queue), snap.Queue)
+	}
+	if snap.Queue[0].ID != "s1" || snap.Queue[1].ID != "s3" {
+		t.Fatalf("queue = [%s, %s], want [s1, s3]", snap.Queue[0].ID, snap.Queue[1].ID)
+	}
+
+	a.PlayFavorites(true)
+	snap = a.Snapshot()
+	if !snap.Shuffle {
+		t.Fatal("expected shuffle to be enabled")
+	}
+	if len(snap.Queue) != 2 {
+		t.Fatalf("shuffled queue len = %d, want 2", len(snap.Queue))
+	}
+}
+
+func TestPlayFavoritesShuffleStartsRandomly(t *testing.T) {
+	a, _ := newShareTestApp(t)
+	songs := make([]subsonic.Song, 20)
+	for i := range songs {
+		songs[i] = subsonic.Song{ID: string(rune('a' + i)), Title: "Song"}
+	}
+	a.mu.Lock()
+	a.client = nil
+	a.libraryStarred = subsonic.Starred2{Songs: songs}
+	a.mu.Unlock()
+
+	firstIDs := map[string]bool{}
+	for range 20 {
+		a.PlayFavorites(true)
+		snap := a.Snapshot()
+		if len(snap.Queue) != len(songs) {
+			t.Fatalf("queue len = %d, want %d", len(snap.Queue), len(songs))
+		}
+		firstIDs[snap.Queue[0].ID] = true
+	}
+	if len(firstIDs) < 2 {
+		t.Fatalf("expected random starting tracks across shuffles, got only %v", firstIDs)
+	}
+}

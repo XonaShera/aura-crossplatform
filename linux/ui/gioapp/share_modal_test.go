@@ -112,3 +112,40 @@ func TestShareModalCopyButtonCopiesWithoutOpeningRow(t *testing.T) {
 		t.Fatalf("copied platform = %q", u.shareCopiedPlatform)
 	}
 }
+
+func TestOpenAlbumShareModalUsesAlbumNamespace(t *testing.T) {
+	defer applyThemePalette(false)
+	album := subsonic.Album{ID: "al1", Name: "Discovery", Artist: "Daft Punk"}
+	u, core := newTrackInfoTestUI(t)
+	u.openAlbumShareModal(album)
+	if !u.shareOpen {
+		t.Fatal("share modal should be open")
+	}
+	if u.shareKey != "album:al1" {
+		t.Fatalf("shareKey = %q, want %q", u.shareKey, "album:al1")
+	}
+	snap := core.Snapshot()
+	snap.Share = appcore.ShareState{
+		SongID:  "album:al1",
+		Loading: false,
+		Links: songlink.SongLinks{
+			PageURL: "https://album.link/i/1440818015",
+		},
+	}
+	th := makeTheme(snap)
+	u.frameID++
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(900, 700)),
+	}
+	u.drawShareModal(gtx, snap, th, 900, 700)
+	if u.clicks["share:copy:universal"] == nil {
+		t.Fatal("universal album link copy button was not laid out")
+	}
+	u.closeShareModal()
+	if u.shareOpen || u.shareKey != "" {
+		t.Fatalf("closeShareModal did not reset state: open=%v key=%q", u.shareOpen, u.shareKey)
+	}
+}

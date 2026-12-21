@@ -429,7 +429,7 @@ func (u *UI) wrappedTopSongsWidget(snap appcore.Snapshot, keyPrefix string, th u
 						fillHoverRRect(dg, image.Rectangle{Max: sz}, 8, hoverA(0x0C), c.hoverT())
 					})
 					if c.clicked {
-						u.core.PlayList(songs, idx, false)
+						u.core.PlayNow(songs[idx])
 					}
 					return layout.Dimensions{Size: image.Pt(innerW, rowH)}
 				})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand/v2"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/noanGit/aura-crossplatform/linux/internal/downloads"
@@ -29,6 +30,11 @@ func (a *App) loadAlbumSongs(albumID string) ([]subsonic.Song, error) {
 }
 
 func (a *App) PlayAlbumShuffleByID(id string) {
+	a.mu.Lock()
+	if a.client != nil && id != "" {
+		a.clearQueueLocked()
+	}
+	a.mu.Unlock()
 	go func() {
 		songs, err := a.loadAlbumSongs(id)
 		if err != nil {
@@ -41,6 +47,139 @@ func (a *App) PlayAlbumShuffleByID(id string) {
 		}
 		a.PlayList(songs, 0, true)
 	}()
+}
+
+// PlayFavorites queues and plays all favorited songs along with every track
+// from favorited albums (deduplicated by song ID). It respects local favorite
+// overrides and falls back to cached library songs if an album fetch fails.
+func (a *App) PlayFavorites(shuffle bool) {
+	a.mu.Lock()
+	rawSongs := append([]subsonic.Song(nil), a.libraryStarred.Songs...)
+	rawAlbums := append([]subsonic.Album(nil), a.libraryStarred.Albums...)
+	libSongs := append([]subsonic.Song(nil), a.librarySongs...)
+	favOverrides := make(map[string]bool, len(a.favOverrides))
+	for k, v := range a.favOverrides {
+		favOverrides[k] = v
+	}
+	albumOverrides := make(map[string]bool, len(a.albumFavOverrides))
+	for k, v := range a.albumFavOverrides {
+		albumOverrides[k] = v
+	}
+	client := a.client
+	a.mu.Unlock()
+
+	var favSongs []subsonic.Song
+	for _, s := range rawSongs {
+		if v, ok := favOverrides[s.ID]; ok && !v {
+			continue
+		}
+		favSongs = append(favSongs, s)
+	}
+	var favAlbums []subsonic.Album
+	for _, al := range rawAlbums {
+		if al.ID == "" {
+			continue
+		}
+		if v, ok := albumOverrides[al.ID]; ok && !v {
+			continue
+		}
+		favAlbums = append(favAlbums, al)
+	}
+
+	if len(favAlbums) == 0 || client == nil {
+		var albumSongs [][]subsonic.Song
+		for _, al := range favAlbums {
+			albumSongs = append(albumSongs, songsForAlbumID(libSongs, al.ID))
+		}
+		combined := combineFavoriteSongs(favSongs, albumSongs)
+		a.playFavoritesList(combined, shuffle)
+		return
+	}
+
+	// Load favorited album track lists concurrently with a small worker pool so
+	// large Favorites tabs start quickly without hammering the server.
+	a.mu.Lock()
+	a.clearQueueLocked()
+	a.mu.Unlock()
+	go func() {
+		albumSongs := make([][]subsonic.Song, len(favAlbums))
+		workers := min(4, len(favAlbums))
+		jobs := make(chan int, len(favAlbums))
+		for i := range favAlbums {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					id := favAlbums[idx].ID
+					songs, err := a.loadAlbumSongs(id)
+					if err != nil || len(songs) == 0 {
+						songs = songsForAlbumID(libSongs, id)
+					}
+					albumSongs[idx] = songs
+				}
+			}()
+		}
+		wg.Wait()
+		combined := combineFavoriteSongs(favSongs, albumSongs)
+		a.playFavoritesList(combined, shuffle)
+	}()
+}
+
+func (a *App) playFavoritesList(combined []subsonic.Song, shuffle bool) {
+	if len(combined) == 0 {
+		a.SetNote("No favorites to play.")
+		return
+	}
+	if shuffle && len(combined) > 1 {
+		// Pre-shuffle with math/rand/v2 so the opening track is chosen randomly
+		// across both favorited songs and favorited albums instead of pinning
+		// combined[0] at the front of the queue (SetQueue always keeps start first).
+		rand.Shuffle(len(combined), func(i, j int) {
+			combined[i], combined[j] = combined[j], combined[i]
+		})
+	}
+	a.PlayList(combined, 0, shuffle)
+}
+
+func songsForAlbumID(libSongs []subsonic.Song, albumID string) []subsonic.Song {
+	if albumID == "" {
+		return nil
+	}
+	var out []subsonic.Song
+	for _, s := range libSongs {
+		if s.AlbumID == albumID {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func combineFavoriteSongs(favSongs []subsonic.Song, albumSongs [][]subsonic.Song) []subsonic.Song {
+	seen := make(map[string]bool, len(favSongs))
+	var out []subsonic.Song
+	add := func(s subsonic.Song) {
+		if s.ID != "" {
+			if seen[s.ID] {
+				return
+			}
+			seen[s.ID] = true
+		}
+		out = append(out, s)
+	}
+	for _, s := range favSongs {
+		add(s)
+	}
+	for _, list := range albumSongs {
+		for _, s := range list {
+			add(s)
+		}
+	}
+	return out
 }
 
 func (a *App) QueueAlbumByID(id string, next bool) {
@@ -181,6 +320,11 @@ func (a *App) loadArtistSongs(artist subsonic.Artist) ([]subsonic.Song, error) {
 }
 
 func (a *App) PlayArtistShuffled(artist subsonic.Artist) {
+	a.mu.Lock()
+	if a.client != nil && strings.TrimSpace(artist.Name) != "" {
+		a.clearQueueLocked()
+	}
+	a.mu.Unlock()
 	go func() {
 		songs, err := a.loadArtistSongs(artist)
 		if err != nil {

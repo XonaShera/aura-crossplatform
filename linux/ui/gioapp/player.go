@@ -509,7 +509,34 @@ func (u *UI) queuePaneContent(gtx layout.Context, snap appcore.Snapshot, th uiTh
 				W2 := g.Constraints.Max.X
 				rowH := gtxDp(g, 64)
 				display := playback.DisplayOrder(len(songs), snap.QueuePos)
-				for row, songsIdx := range display {
+				totalH := len(display) * rowH
+				// Virtualize the Up Next list: only lay out and draw rows near
+				// the viewport so large queues stay O(visible rows) instead of O(N).
+				first, last := 0, len(display)
+				if st := u.scrolls["pane:queue"]; st != nil && H > 0 && rowH > 0 {
+					topPad := g.Dp(unit.Dp(2))
+					visTop := int(st.offset) - topPad
+					visBot := int(st.offset) + H - topPad
+					if st.target < st.offset {
+						if t := int(st.target) - topPad; t < visTop {
+							visTop = t
+						}
+					} else if st.target > st.offset {
+						if t := int(st.target) + H - topPad; t > visBot {
+							visBot = t
+						}
+					}
+					first = visTop/rowH - 2
+					if first < 0 {
+						first = 0
+					}
+					last = visBot/rowH + 3
+					if last > len(display) {
+						last = len(display)
+					}
+				}
+				for row := first; row < last; row++ {
+					songsIdx := display[row]
 					sg := songs[songsIdx]
 					y := row * rowH
 					withRect(g, image.Rect(0, y, W2, y+rowH), func(rg layout.Context) layout.Dimensions {
@@ -517,7 +544,7 @@ func (u *UI) queuePaneContent(gtx layout.Context, snap appcore.Snapshot, th uiTh
 						return layout.Dimensions{Size: image.Pt(W2, rowH)}
 					})
 				}
-				return layout.Dimensions{Size: image.Pt(W2, len(display)*rowH)}
+				return layout.Dimensions{Size: image.Pt(W2, totalH)}
 			})
 		})
 	})

@@ -1267,7 +1267,7 @@ func (u *UI) homeSongShelfWidget(title, keyPrefix string, songs []subsonic.Song,
 							return layout.Dimensions{Size: image.Pt(cover, cover)}
 						})
 						if u.coverPlayOverlay(cg, cardKey+":play", coverRect, cover, th, sg.ID == "", hover, func() {
-							u.core.PlayList(songs, i, false)
+							u.core.PlayNow(songs[i])
 						}) {
 							nestedPlay = true
 						}
@@ -1466,7 +1466,7 @@ func (u *UI) songsTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 		tbl = u.emptyMsg(i18n.T("No songs found."))
 	} else if len(slice) > 0 {
 		tbl = u.songTableWidget(fmt.Sprintf("songs:%d", cur), slice, false, th, snap, func(idx int) {
-			u.core.PlayList(slice, idx, false)
+			u.core.PlayNow(slice[idx])
 		})
 	}
 	return pagedTabParts{
@@ -1609,7 +1609,26 @@ func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 		}
 		idx++
 	}
-	header := u.pagedHeaderWidget(i18n.T("Favorites"), "", cur, totalPages, "favorites", th, func(p int) { u.pageFavorites = p })
+	baseHeader := u.pagedHeaderWidget(i18n.T("Favorites"), "", cur, totalPages, "favorites", th, func(p int) { u.pageFavorites = p })
+	header := baseHeader
+	if len(starred.Songs) > 0 || len(starred.Albums) > 0 {
+		header = func(gtx layout.Context) layout.Dimensions {
+			d := baseHeader(gtx)
+			btnH := gtx.Dp(unit.Dp(38))
+			specs := []buttonSpec{
+				{Label: i18n.T("Play"), Icon: "play", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(104))},
+				{Label: i18n.T("Shuffle"), Icon: "shuffle", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(148))},
+			}
+			y := d.Size.Y + gtx.Dp(unit.Dp(10))
+			tr := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+			bd := u.drawActionButtonsFlow(gtx, "favorites-actions", specs, th, []func(){
+				func() { u.core.PlayFavorites(false) },
+				func() { u.core.PlayFavorites(true) },
+			})
+			tr.Pop()
+			return layout.Dimensions{Size: image.Pt(d.Size.X, y+bd.Size.Y+gtx.Dp(unit.Dp(6)))}
+		}
+	}
 	key := fmt.Sprintf("page:favorites:%d", cur)
 	if totalItems == 0 {
 		return pagedTabParts{key: key, header: header, content: u.emptyMsg(i18n.T("No favorites yet."))}
@@ -1654,7 +1673,7 @@ func (u *UI) favoritesTab(snap appcore.Snapshot, th uiTheme) pagedTabParts {
 	}
 	if len(pageSongs) > 0 {
 		children = append(children, u.sectionTitle(i18n.T("Songs")), u.songTableWidget(fmt.Sprintf("fav-songs:%d", cur), pageSongs, false, th, snap, func(i int) {
-			u.core.PlayList(pageSongs, i, false)
+			u.core.PlayNow(pageSongs[i])
 		}))
 	}
 	return pagedTabParts{key: key, header: header, content: u.vstack(10, children...)}
@@ -1910,7 +1929,7 @@ func (u *UI) searchBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 		children = append(children, u.sectionTitle(i18n.T("Songs")), u.songTableWidgetWithPlay("search-songs:"+q, songs, false, th, snap, func(i int) {
 			u.core.OpenSong(songs[i])
 		}, func(i int) {
-			u.core.PlayList(songs, i, false)
+			u.core.PlayNow(songs[i])
 		}))
 	}
 	return u.vstack(10, children...)
@@ -2226,11 +2245,13 @@ func (u *UI) albumDetailBody(snap appcore.Snapshot, album subsonic.AlbumWithSong
 				{Label: i18n.T("Play"), Icon: "play", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(104))},
 				{Label: i18n.T("Shuffle"), Icon: "shuffle", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(148))},
 				{Label: i18n.T("Download Album"), Icon: "download", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(216))},
+				{Label: i18n.T("Share"), Icon: "share", IconSize: 15, H: btnH, W: gtx.Dp(unit.Dp(120))},
 			}
 			d := u.drawActionButtonsFlow(gtx, "album-actions", specs, th, []func(){
 				func() { u.core.PlayList(album.Songs, 0, false) },
 				func() { u.core.PlayList(album.Songs, 0, true) },
 				func() { u.core.DownloadAlbum(album) },
+				func() { u.openAlbumShareModal(album.Album) },
 			})
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, d.Size.Y)}
 		},

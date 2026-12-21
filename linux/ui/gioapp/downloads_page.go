@@ -236,7 +236,7 @@ func (u *UI) downloadsBody(snap appcore.Snapshot, th uiTheme) layout.Widget {
 	if len(downloadedSongs) > 0 {
 		children = append(children, u.sectionTitle(i18n.T("Downloaded Songs")))
 		children = append(children, u.songTableWidget("downloads:songs", downloadedSongs, false, th, snap, func(idx int) {
-			u.core.PlayList(downloadedSongs, idx, false)
+			u.core.PlayNow(downloadedSongs[idx])
 		}))
 	}
 	return u.vstack(14, children...)

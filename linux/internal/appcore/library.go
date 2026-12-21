@@ -677,10 +677,12 @@ func (a *App) Suggestions(query string) []Suggestion {
 func (a *App) PlayAlbumByID(id string) {
 	a.mu.Lock()
 	client := a.client
-	a.mu.Unlock()
 	if client == nil || id == "" {
+		a.mu.Unlock()
 		return
 	}
+	a.clearQueueLocked()
+	a.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -703,10 +705,12 @@ func (a *App) PlayAlbumByID(id string) {
 func (a *App) PlayPlaylistByID(id string) {
 	a.mu.Lock()
 	client := a.client
-	a.mu.Unlock()
 	if client == nil || id == "" {
+		a.mu.Unlock()
 		return
 	}
+	a.clearQueueLocked()
+	a.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -728,10 +732,12 @@ func (a *App) PlayPlaylistByID(id string) {
 func (a *App) PlayArtistSongs(artist subsonic.Artist) {
 	a.mu.Lock()
 	client := a.client
-	a.mu.Unlock()
 	if client == nil || strings.TrimSpace(artist.Name) == "" {
+		a.mu.Unlock()
 		return
 	}
+	a.clearQueueLocked()
+	a.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()

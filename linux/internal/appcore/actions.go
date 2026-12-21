@@ -411,6 +411,11 @@ func (a *App) PlayList(songs []subsonic.Song, start int, shuffle bool) {
 	a.mu.Unlock()
 }
 
+func (a *App) clearQueueLocked() {
+	a.queue.SetQueue(nil, 0, false)
+	a.refreshQueueLocked()
+}
+
 func (a *App) playListLocked(songs []subsonic.Song, start int, shuffle bool) {
 	if len(songs) == 0 {
 		return

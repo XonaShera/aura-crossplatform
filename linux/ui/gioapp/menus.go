@@ -818,6 +818,11 @@ func (u *UI) drawAlbumMenuOverlay(gtx layout.Context, snap appcore.Snapshot, W, 
 			u.core.OpenArtist(subsonic.Artist{ID: album.ArtistID, Name: artistName})
 		})})
 	}
+	addDivider()
+	items = append(items,
+		menuItem{icon: "link", label: i18n.T("Copy Album Link"), action: closeAnd(func() { u.core.CopyAlbumLink(album) })},
+		menuItem{icon: "share", label: i18n.T("Share"), action: closeAnd(func() { u.openAlbumShareModal(album) })},
+	)
 	u.drawMenuPopup(gtx, snap, W, H, "albummenu", u.albumMenuPos, items, func() { u.albumMenuOpen = false })
 }
 

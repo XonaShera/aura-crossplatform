@@ -113,6 +113,32 @@ func (s *Service) FetchLinks(ctx context.Context, title, artist string) SongLink
 	s.mu.Unlock()
 
 	links := s.fetchLinks(ctx, strings.TrimSpace(title), strings.TrimSpace(artist))
+	s.putCache(key, links)
+	return links
+}
+
+// FetchAlbumLinks resolves and caches streaming-platform links for an album.
+// It uses album.link universal URLs (iTunes collection ID or Deezer album ID)
+// and marks Spotify, YouTube Music, and Yandex Music fallbacks as IsSearch.
+func (s *Service) FetchAlbumLinks(ctx context.Context, album, artist string) SongLinks {
+	if s == nil {
+		return SongLinks{}
+	}
+	key := "album|" + cacheKey(album, artist)
+	s.mu.Lock()
+	if cached, ok := s.cache[key]; ok {
+		links := cloneLinks(cached)
+		s.mu.Unlock()
+		return links
+	}
+	s.mu.Unlock()
+
+	links := s.fetchAlbumLinks(ctx, strings.TrimSpace(album), strings.TrimSpace(artist))
+	s.putCache(key, links)
+	return links
+}
+
+func (s *Service) putCache(key string, links SongLinks) {
 	s.mu.Lock()
 	if len(s.cache) >= 64 {
 		// Keep memory bounded without adding an LRU dependency.
@@ -125,7 +151,6 @@ func (s *Service) FetchLinks(ctx context.Context, title, artist string) SongLink
 	}
 	s.cache[key] = cloneLinks(links)
 	s.mu.Unlock()
-	return links
 }
 
 func cloneLink(p *PlatformLink) *PlatformLink {
@@ -175,6 +200,46 @@ func (s *Service) fetchLinks(ctx context.Context, title, artist string) SongLink
 		},
 		Yandex: &PlatformLink{
 			URL:      yandexSearchURL(title, artist),
+			IsSearch: true,
+		},
+	}
+	if itunes != nil {
+		links.AppleMusic = &PlatformLink{URL: itunes.url}
+	}
+	if deezer != nil {
+		links.Deezer = &PlatformLink{URL: deezer.url}
+	}
+	return links
+}
+
+func (s *Service) fetchAlbumLinks(ctx context.Context, album, artist string) SongLinks {
+	country := localeCountry()
+	itunesCh := make(chan *catalogueMatch, 1)
+	deezerCh := make(chan *catalogueMatch, 1)
+	go func() { itunesCh <- s.searchITunesAlbum(ctx, album, artist, country) }()
+	go func() { deezerCh <- s.searchDeezerAlbum(ctx, album, artist) }()
+	itunes := <-itunesCh
+	deezer := <-deezerCh
+
+	pageURL := ""
+	if itunes != nil {
+		pageURL = fmt.Sprintf("https://album.link/i/%d", itunes.trackID)
+	} else if deezer != nil {
+		pageURL = fmt.Sprintf("https://album.link/d/%d", deezer.trackID)
+	}
+
+	links := SongLinks{
+		PageURL: pageURL,
+		Spotify: &PlatformLink{
+			URL:      spotifySearchURL(album, artist),
+			IsSearch: true,
+		},
+		YouTubeMusic: &PlatformLink{
+			URL:      youtubeMusicSearchURL(album, artist),
+			IsSearch: true,
+		},
+		Yandex: &PlatformLink{
+			URL:      yandexSearchURL(album, artist),
 			IsSearch: true,
 		},
 	}
@@ -347,6 +412,122 @@ func bestArtistName(track *deezerTrack) string {
 		return ""
 	}
 	return track.Artist.Name
+}
+
+type itunesAlbumSearchResponse struct {
+	ResultCount int           `json:"resultCount"`
+	Results     []itunesAlbum `json:"results"`
+}
+
+type itunesAlbum struct {
+	CollectionID      int64  `json:"collectionId"`
+	CollectionViewURL string `json:"collectionViewUrl"`
+	CollectionName    string `json:"collectionName"`
+	ArtistName        string `json:"artistName"`
+}
+
+func (s *Service) searchITunesAlbum(ctx context.Context, album, artist, country string) *catalogueMatch {
+	searchQuery := strings.TrimSpace(PrimaryArtist(artist) + " " + CleanTitle(album))
+	u, err := url.Parse(s.itunesBase + "/search")
+	if err != nil {
+		return nil
+	}
+	q := u.Query()
+	q.Set("term", searchQuery)
+	q.Set("media", "music")
+	q.Set("entity", "album")
+	q.Set("country", country)
+	q.Set("limit", "10")
+	u.RawQuery = q.Encode()
+
+	var decoded itunesAlbumSearchResponse
+	if _, err := s.getJSON(ctx, u.String(), &decoded); err != nil {
+		return nil
+	}
+	target := CleanTitle(album)
+	var best *itunesAlbum
+	bestScore := 0
+	for i := range decoded.Results {
+		item := &decoded.Results[i]
+		if !ArtistMatches(item.ArtistName, artist) {
+			continue
+		}
+		score := TitleScore(item.CollectionName, target)
+		if score <= 0 {
+			continue
+		}
+		if best == nil || score > bestScore ||
+			(score == bestScore && !IsExactArtist(best.ArtistName, artist) && IsExactArtist(item.ArtistName, artist)) {
+			best = item
+			bestScore = score
+		}
+	}
+	if best == nil || best.CollectionID == 0 || best.CollectionViewURL == "" {
+		return nil
+	}
+	return &catalogueMatch{url: CleanStoreURL(best.CollectionViewURL), trackID: best.CollectionID}
+}
+
+type deezerAlbumSearchResponse struct {
+	Data []deezerAlbum `json:"data"`
+}
+
+type deezerAlbum struct {
+	ID     int64         `json:"id"`
+	Title  string        `json:"title"`
+	Link   string        `json:"link"`
+	Artist *deezerArtist `json:"artist"`
+}
+
+func (s *Service) searchDeezerAlbum(ctx context.Context, album, artist string) *catalogueMatch {
+	safeArtist := strings.ReplaceAll(PrimaryArtist(artist), `"`, `\"`)
+	safeAlbum := strings.ReplaceAll(CleanTitle(album), `"`, `\"`)
+	u, err := url.Parse(s.deezerBase + "/search/album")
+	if err != nil {
+		return nil
+	}
+	q := u.Query()
+	q.Set("q", fmt.Sprintf(`artist:"%s" album:"%s"`, safeArtist, safeAlbum))
+	q.Set("limit", "5")
+	u.RawQuery = q.Encode()
+
+	var decoded deezerAlbumSearchResponse
+	if _, err := s.getJSON(ctx, u.String(), &decoded); err != nil {
+		return nil
+	}
+	target := CleanTitle(album)
+	var best *deezerAlbum
+	bestScore := 0
+	for i := range decoded.Data {
+		item := &decoded.Data[i]
+		artistName := ""
+		if item.Artist != nil {
+			artistName = item.Artist.Name
+		}
+		if !ArtistMatches(artistName, artist) {
+			continue
+		}
+		score := TitleScore(item.Title, target)
+		if score <= 0 {
+			continue
+		}
+		if best == nil || score > bestScore ||
+			(score == bestScore && !IsExactArtist(bestAlbumArtistName(best), artist) && IsExactArtist(artistName, artist)) {
+			best = item
+			bestScore = score
+		}
+	}
+	if best == nil || best.ID == 0 || best.Link == "" {
+		return nil
+	}
+	return &catalogueMatch{url: best.Link, trackID: best.ID}
+}
+
+func bestAlbumArtistName(album *deezerAlbum) string {
+	if album == nil || album.Artist == nil {
+		return ""
+	}
+	return album.Artist.Name
 }
 
 // --- Song query helpers ---
